@@ -1,0 +1,14 @@
+node_modules
+dist
+data
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+.git
+.github
+docs/screenshots
+coverage
+npm-debug.log*
+.DS_Store

@@ -1,0 +1,41 @@
+import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { api } from '../lib/api';
+import type { Row } from '../lib/types';
+import { toast, toastError } from '../store/app';
+import { PasswordConfirmModal } from '../components/widgets';
+
+type Pending = { action_id: string; summary: string; action_type?: string };
+interface Ctx {
+  /** Create a PENDING action on the server, then ask for the password. */
+  propose: (type: string, payload: Record<string, unknown>, source?: string) => Promise<void>;
+  /** Show the password modal for an action the copilot already proposed. */
+  confirm: (a: Pending) => void;
+  /** Action IDs already executed in this browser session (so their Confirm buttons show as done). */
+  executed: Set<string>;
+}
+const ActionCtx = createContext<Ctx>({ propose: async () => {}, confirm: () => {}, executed: new Set() });
+export const useActions = () => useContext(ActionCtx);
+
+export function ActionProvider({ children, onExecuted }: { children: ReactNode; onExecuted?: (r: Row) => void }) {
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [executed, setExecuted] = useState<Set<string>>(() => new Set());
+  const propose = useCallback(async (type: string, payload: Record<string, unknown>, source = 'CONSOLE_UI') => {
+    try {
+      const out = await api.post<{ action: Pending }>('/admin/actions', { type, payload, source });
+      setPending(out.action);
+    } catch (e) {
+      toastError(e, 'Action not allowed');
+    }
+  }, []);
+  return (
+    <ActionCtx.Provider value={{ propose, confirm: setPending, executed }}>
+      {children}
+      <PasswordConfirmModal action={pending} onClose={() => setPending(null)} onDone={(r) => {
+        toast('success', 'Done', String(r.summary || 'Action executed'));
+        if (pending) setExecuted((s) => new Set(s).add(pending.action_id));
+        setPending(null);
+        onExecuted?.(r);
+      }} />
+    </ActionCtx.Provider>
+  );
+}

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-labelledby="t d">
+  <title id="t">FixNexus at home</title>
+  <desc id="d">A bright living space with an AC, a fridge, a washing machine and a TV. A phone shows a voice chat with the FixNexus assistant, and a technician booking card confirms a visit.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ECFEFF"/><stop offset="1" stop-color="#F0FDFA"/></linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14B8A6"/><stop offset="1" stop-color="#0891B2"/></linearGradient>
+    <linearGradient id="ai" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366F1"/><stop offset="1" stop-color="#0D9488"/></linearGradient>
+    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FB923C"/><stop offset="1" stop-color="#F97360"/></linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#0F172A" flood-opacity=".12"/></filter>
+  </defs>
+  <!-- room -->
+  <rect x="10" y="20" width="620" height="340" rx="28" fill="url(#sky)"/>
+  <rect x="10" y="292" width="620" height="68" rx="0" fill="#E6F4F1"/>
+  <path d="M10 292h620v40a28 28 0 0 1-28 28H38a28 28 0 0 1-28-28z" fill="#D5EEE9"/>
+  <!-- window -->
+  <rect x="44" y="56" width="120" height="96" rx="12" fill="#fff" stroke="#CCFBF1" stroke-width="4"/>
+  <path d="M104 56v96M44 104h120" stroke="#CCFBF1" stroke-width="4"/>
+  <circle cx="140" cy="80" r="12" fill="#FDE68A"/>
+  <!-- AC unit -->
+  <g filter="url(#sh)">
+    <rect x="200" y="58" width="170" height="52" rx="14" fill="#fff"/>
+    <rect x="214" y="92" width="142" height="6" rx="3" fill="#E2E8F0"/>
+    <circle cx="350" cy="74" r="4" fill="#10B981"/>
+    <text x="216" y="80" font-family="Inter,Arial" font-size="11" font-weight="700" fill="#0F172A">24°</text>
+  </g>
+  <path d="M230 120c8 10 8 18 0 28M262 120c8 10 8 18 0 28M294 120c8 10 8 18 0 28" stroke="#67E8F9" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <!-- TV -->
+  <g filter="url(#sh)">
+    <rect x="200" y="168" width="150" height="90" rx="10" fill="#1E293B"/>
+    <rect x="208" y="176" width="134" height="74" rx="6" fill="url(#ai)" opacity=".9"/>
+    <path d="M250 212l14-10v20z" fill="#fff"/>
+    <rect x="262" y="258" width="26" height="10" fill="#94A3B8"/>
+    <rect x="240" y="266" width="70" height="6" rx="3" fill="#94A3B8"/>
+  </g>
+  <!-- fridge -->
+  <g filter="url(#sh)">
+    <rect x="384" y="110" width="84" height="182" rx="14" fill="#fff"/>
+    <path d="M384 176h84" stroke="#E2E8F0" stroke-width="3"/>
+    <rect x="452" y="128" width="5" height="30" rx="2.5" fill="#CBD5E1"/>
+    <rect x="452" y="190" width="5" height="44" rx="2.5" fill="#CBD5E1"/>
+    <rect x="398" y="124" width="30" height="12" rx="4" fill="#CCFBF1"/>
+  </g>
+  <!-- washer -->
+  <g filter="url(#sh)">
+    <rect x="484" y="186" width="104" height="106" rx="14" fill="#fff"/>
+    <rect x="496" y="196" width="44" height="8" rx="4" fill="#E2E8F0"/>
+    <circle cx="570" cy="200" r="5" fill="#F97360"/>
+    <circle cx="536" cy="248" r="30" fill="#E0F2FE" stroke="#CBD5E1" stroke-width="5"/>
+    <path d="M516 254c10-10 30 6 40-6" stroke="#38BDF8" stroke-width="4" fill="none" stroke-linecap="round"/>
+  </g>
+  <!-- phone with voice chat -->
+  <g filter="url(#sh)" transform="translate(52 168)">
+    <rect width="118" height="190" rx="20" fill="#0F172A"/>
+    <rect x="7" y="9" width="104" height="172" rx="14" fill="#fff"/>
+    <rect x="40" y="14" width="38" height="5" rx="2.5" fill="#E2E8F0"/>
+    <rect x="16" y="30" width="72" height="22" rx="10" fill="#F1F5F9"/>
+    <text x="24" y="45" font-family="Inter,Arial" font-size="8.5" fill="#334155">AC thanda nahi…</text>
+    <rect x="30" y="60" width="74" height="34" rx="10" fill="url(#teal)"/>
+    <text x="37" y="74" font-family="Inter,Arial" font-size="8" fill="#fff">Warranty active ✓</text>
+    <text x="37" y="86" font-family="Inter,Arial" font-size="8" fill="#fff">Free Daikin visit</text>
+    <circle cx="59" cy="140" r="22" fill="url(#ai)"/>
+    <rect x="54" y="128" width="10" height="17" rx="5" fill="#fff"/>
+    <path d="M49 141a10 10 0 0 0 20 0M59 151v5" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M22 140h8M88 140h8M18 134v12M100 134v12" stroke="#99F6E4" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <!-- booking card -->
+  <g filter="url(#sh)" transform="translate(408 26)">
+    <rect width="200" height="64" rx="16" fill="#fff"/>
+    <circle cx="32" cy="32" r="18" fill="url(#coral)"/>
+    <path d="M24 32l6 6 11-12" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="60" y="28" font-family="Inter,Arial" font-size="12" font-weight="700" fill="#0F172A">Technician booked</text>
+    <text x="60" y="45" font-family="Inter,Arial" font-size="10" fill="#64748B">Tomorrow · 10–12 AM · OTP 4821</text>
+  </g>
+  <!-- sparkles -->
+  <path d="M182 34l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#6366F1" opacity=".8"/>
+  <path d="M608 128l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#14B8A6"/>
+</svg>
