@@ -39,8 +39,8 @@ Support staff work in their own console. It has live dashboards, a ticket board,
 Requirements: **Node.js 22.5 or newer** (uses the built-in `node:sqlite`). A Gemini API key is optional.
 
 ```bash
-git clone https://github.com/<you>/fixnexus-ai.git
-cd fixnexus-ai
+git clone https://github.com/satyambasil18/OmniNexus.git
+cd OmniNexus/VoxNexus
 npm install
 cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
 # put your GEMINI_API_KEY in .env (optional, see below)
@@ -112,7 +112,7 @@ server/
   seed/                     catalogue, personas, deterministic generator
   routes/                   public (auth, meta, SSE), customer (/api/me), admin (/api/admin)
   services/                 triage engine, tickets, support, RAG, vision, speech, agents, copilot, auth
-  tests/                    node:test suites (domain + HTTP)
+  tests/                    node:test suites (domain rules, HTTP API, copilot safety)
 src/
   user/                     customer app (Home, Assistant, Booking, Help, Tickets, Support, Plans)
   admin/                    support console (Overview, Tickets, Queues, Ops, Copilot, password gate)
