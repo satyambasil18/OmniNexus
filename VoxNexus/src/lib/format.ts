@@ -20,6 +20,8 @@ export function timeAgo(iso?: unknown): string {
 
 export const fmtDate = (d?: unknown) => (d ? new Date(String(d).length === 10 ? `${d}T00:00:00` : String(d)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 export const fmtDateTime = (d?: unknown) => (d ? new Date(String(d)).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+/** Masks a visit OTP as `****` when present, or `—` when absent. */
+export const maskOtp = (otp?: unknown): string => (otp ? '****' : '—');
 
 export const STATUS_STYLE: Record<string, { label: string; cls: string; dot: string }> = {
   NEW: { label: 'New', cls: 'border-sky-400/30 bg-sky-400/10 text-sky-700', dot: 'bg-sky-400' },

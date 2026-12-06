@@ -1,116 +1,145 @@
-import { Html } from '@react-three/drei';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
-import * as THREE from 'three';
+import { motion, useReducedMotion } from 'framer-motion';
 
-import { FLOW_STEPS } from './FlowStrip';
+import { FLOW_STEPS, type FlowStep } from './FlowStrip';
 
 /**
- * Steady 3D "Show → Say → … → Track" journey for a light background.
- * Labels and icons never move (no bobbing, no camera wobble), so text stays crisp; only the
- * data pulses travel along the path and the active node's halo breathes gently.
+ * Crisp Stitch-aligned interactive 7-stage repair journey ("Show -> Say -> ... -> Track").
+ * Replaces WebGL HTML overlays with exact SVG/CSS circular nodes and a centered progress rail
+ * so every icon, sphere, and label stays aligned across desktop and mobile viewports.
  */
-function Node({ pos, step, active, done, compact }: { pos: THREE.Vector3; step: (typeof FLOW_STEPS)[number]; active: boolean; done: boolean; compact: boolean }) {
-  const halo = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    if (halo.current && active) {
-      const s = 1 + (Math.sin(clock.getElapsedTime() * 2.2) + 1) * 0.12;
-      halo.current.scale.setScalar(s);
-      (halo.current.material as THREE.MeshBasicMaterial).opacity = 0.32 - (s - 1) * 0.8;
-    }
-  });
-  const on = done || active;
-  const color = new THREE.Color(on ? step.color : '#CBD5E1');
-  const Icon = step.Icon;
+export default function Flow3D({
+  active = 3,
+  height,
+  compact = false,
+  theme = 'navy',
+  onSelectStep,
+}: {
+  active?: number;
+  height?: number;
+  compact?: boolean;
+  theme?: 'light' | 'navy';
+  onSelectStep?: (idx: number, step: FlowStep) => void;
+}) {
+  const reduceMotion = useReducedMotion();
+  const navy = theme === 'navy';
+  const count = FLOW_STEPS.length;
+  const safeActive = Math.max(0, Math.min(count - 1, active));
+  const pct = (safeActive / Math.max(1, count - 1)) * 100;
+
   return (
-    <group position={pos}>
-      <mesh>
-        <sphereGeometry args={[0.3, 40, 40]} />
-        <meshStandardMaterial color={color} roughness={0.35} metalness={0.15} emissive={color} emissiveIntensity={active ? 0.35 : 0.08} />
-      </mesh>
-      {active && (
-        <mesh ref={halo}>
-          <sphereGeometry args={[0.42, 32, 32]} />
-          <meshBasicMaterial color={color} transparent opacity={0.25} depthWrite={false} />
-        </mesh>
-      )}
-      <Html center position={[0, 0, 0.31]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
-        <Icon style={{ width: 16, height: 16, color: on ? '#fff' : '#64748B', display: 'block' }} strokeWidth={2.4} />
-      </Html>
-      <Html center position={[0, -0.72, 0]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
-        <div style={{ textAlign: 'center', whiteSpace: 'nowrap', fontFamily: 'Inter, sans-serif' }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: on ? '#0F172A' : '#94A3B8' }}>{step.label}</div>
-          {!compact && <div style={{ fontSize: 10, color: active ? step.color : '#64748B', fontWeight: active ? 600 : 400 }}>{step.sub}</div>}
+    <div
+      className="flex w-full items-center overflow-x-auto px-2 py-3 sm:px-4"
+      style={height ? { minHeight: Math.min(height, 148) } : undefined}
+    >
+      <div
+        className="relative mx-auto grid w-full min-w-[540px] grid-cols-7 items-start pt-2"
+        role="tablist"
+        aria-label="Repair journey stages"
+      >
+        {/* Continuous connecting rail aligned dead-center behind circular nodes */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-[7.1428%] right-[7.1428%] ${
+            compact ? 'top-[25px]' : 'top-[27px]'
+          } z-0 h-[3px] overflow-hidden rounded-full ${
+            navy ? 'bg-stage-navy-border' : 'bg-light-outline-variant'
+          }`}
+        >
+          <motion.div
+            initial={false}
+            animate={{ width: `${pct}%` }}
+            transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 28 }}
+            className="relative h-full rounded-full bg-gradient-to-r from-stage-teal-glow via-light-primary to-stage-indigo-glow"
+          >
+            {!reduceMotion && (
+              <span className="absolute right-0 top-1/2 h-2 w-2 -translate-y-1/2 translate-x-1/2 rounded-full bg-white shadow-[0_0_8px_#38BDF8]" />
+            )}
+          </motion.div>
         </div>
-      </Html>
-    </group>
-  );
-}
 
-function Pulses({ curve, count = 12 }: { curve: THREE.CatmullRomCurve3; count?: number }) {
-  const refs = useRef<Array<THREE.Mesh | null>>([]);
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime();
-    refs.current.forEach((m, i) => {
-      if (!m) return;
-      m.position.copy(curve.getPointAt((t * 0.06 + i / count) % 1));
-    });
-  });
-  return (
-    <>
-      {Array.from({ length: count }, (_, i) => (
-        <mesh key={i} ref={(el) => (refs.current[i] = el)}>
-          <sphereGeometry args={[0.045, 12, 12]} />
-          <meshBasicMaterial color={i % 3 === 0 ? '#F97360' : i % 2 ? '#0D9488' : '#4F46E5'} />
-        </mesh>
-      ))}
-    </>
-  );
-}
+        {FLOW_STEPS.map((step, i) => {
+          const isCurrent = i === safeActive;
+          const isDone = i < safeActive;
+          const on = isDone || isCurrent;
+          const Icon = step.Icon;
 
-/** Fits the whole path into the canvas whatever its width, so nodes and labels never crowd. */
-function FitCamera() {
-  const { camera, size } = useThree();
-  useEffect(() => {
-    const cam = camera as THREE.PerspectiveCamera;
-    const half = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    const aspect = size.width / Math.max(1, size.height);
-    cam.position.z = Math.max(6.4 / (half * aspect), 1.9 / half);
-    cam.updateProjectionMatrix();
-  }, [camera, size.width, size.height]);
-  return null;
-}
+          return (
+            <button
+              key={step.key}
+              type="button"
+              role="tab"
+              aria-selected={isCurrent}
+              onClick={() => onSelectStep?.(i, step)}
+              disabled={!onSelectStep}
+              className={`group relative z-10 flex flex-col items-center rounded-[12px] px-1 py-0 text-center transition ${
+                onSelectStep ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stage-teal-glow' : 'cursor-default'
+              }`}
+            >
+              <span className="relative flex items-center justify-center">
+                {isCurrent && !reduceMotion && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -inset-1.5 rounded-full opacity-45 blur-[2px] ${
+                      navy ? 'bg-stage-teal-glow' : 'bg-light-primary'
+                    } animate-pulse`}
+                  />
+                )}
+                <span
+                  className={`relative flex items-center justify-center rounded-full transition-all duration-200 ${
+                    compact ? 'h-9 w-9' : 'h-10 w-10'
+                  } ${
+                    isCurrent
+                      ? navy
+                        ? 'scale-110 border-2 border-stage-teal-glow bg-stage-indigo-glow text-stage-navy shadow-[0_0_22px_rgba(56,189,248,0.45)]'
+                        : 'scale-110 border-2 border-light-primary bg-light-primary text-white shadow-md'
+                      : isDone
+                        ? navy
+                          ? 'border-2 border-stage-teal-glow bg-stage-navy-surface text-stage-teal-glow shadow-[0_0_12px_rgba(56,189,248,0.2)]'
+                          : 'border-2 border-light-primary bg-teal-soft text-light-primary'
+                        : navy
+                          ? 'border border-stage-navy-border bg-stage-navy-surface text-stage-on-navy-muted group-hover:border-stage-teal-glow/60 group-hover:text-stage-on-navy'
+                          : 'border border-light-outline-variant bg-light-surface-bright text-light-outline group-hover:border-light-primary/50 group-hover:text-light-on-surface'
+                  }`}
+                >
+                  <Icon className={compact ? 'h-4 w-4' : 'h-[18px] w-[18px]'} strokeWidth={2.2} aria-hidden="true" />
+                </span>
+              </span>
 
-function Scene({ active }: { active: number }) {
-  const { size } = useThree();
-  const compact = size.width / FLOW_STEPS.length < 96;
-  const points = useMemo(() => FLOW_STEPS.map((_, i) => {
-    const u = i / (FLOW_STEPS.length - 1);
-    return new THREE.Vector3((u - 0.5) * 10.6, Math.sin(u * Math.PI * 2) * 0.35 + 0.15, Math.sin(u * Math.PI) * 0.6 - 0.3);
-  }), []);
-  const curve = useMemo(() => new THREE.CatmullRomCurve3(points), [points]);
-  const tube = useMemo(() => new THREE.TubeGeometry(curve, 160, 0.03, 10, false), [curve]);
-  return (
-    <group rotation={[0.12, 0, 0]}>
-      <mesh geometry={tube}>
-        <meshStandardMaterial color="#99F6E4" roughness={0.6} />
-      </mesh>
-      <Pulses curve={curve} />
-      {FLOW_STEPS.map((s, i) => <Node key={s.key} pos={points[i]} step={s} active={i === active} done={i < active} compact={compact} />)}
-    </group>
-  );
-}
+              <span
+                className={`mt-2.5 text-xs font-semibold leading-tight tracking-tight ${
+                  navy
+                    ? isCurrent
+                      ? 'text-stage-on-navy'
+                      : isDone
+                        ? 'text-stage-teal-glow'
+                        : 'text-stage-on-navy-muted group-hover:text-stage-on-navy'
+                    : on
+                      ? 'text-light-on-surface'
+                      : 'text-light-on-surface-variant'
+                }`}
+              >
+                {step.label}
+              </span>
 
-export default function Flow3D({ active = 2, height = 260 }: { active?: number; height?: number }) {
-  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  return (
-    <div style={{ height }} className="w-full" aria-label="FixNexus repair journey: show, say, understand, ground, decide, book, track">
-      <Canvas camera={{ position: [0, 0.6, 7.4], fov: 46 }} dpr={[1, 2]} frameloop={reduce ? 'demand' : 'always'} gl={{ antialias: true, alpha: true }}>
-        <ambientLight intensity={1.1} />
-        <directionalLight position={[3, 5, 6]} intensity={1.6} />
-        <FitCamera />
-        <Scene active={active} />
-      </Canvas>
+              {!compact && (
+                <span
+                  className={`mt-0.5 text-[10.5px] leading-tight ${
+                    navy
+                      ? isCurrent
+                        ? 'font-semibold text-stage-teal-glow'
+                        : 'text-stage-on-navy-muted'
+                      : isCurrent
+                        ? 'font-semibold text-light-primary'
+                        : 'text-light-outline'
+                  }`}
+                >
+                  {step.sub}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

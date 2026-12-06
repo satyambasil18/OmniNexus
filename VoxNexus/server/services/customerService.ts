@@ -1,3 +1,4 @@
+import { registrationForOrder } from './deviceRegistration.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, offsetIstDate, offsetIstIso, toIstIso } from '../config.ts';
 import { logAudit } from './audit.ts';
@@ -102,13 +103,13 @@ export function deviceDetail(db: DatabaseSync, customerId: string, orderId: stri
   const commonFaults = db.prepare(`SELECT code, symptom, self_fixable, safety_critical FROM error_codes WHERE brand = ? AND appliance_type = ? LIMIT 8`).all(String(o.brand), String(o.appliance_type));
   const offers = db.prepare('SELECT * FROM warranty_offers WHERE appliance_type = ? ORDER BY price_inr').all(String(o.appliance_type));
   const model = db.prepare('SELECT * FROM models WHERE model_number = ?').get(String(o.model_number));
-  return { device, warranty, tickets, manuals, commonFaults, offers, model: model ?? null };
+  return { device, warranty, tickets, manuals, commonFaults, offers, model: model ?? null, registration: registrationForOrder(db, orderId) };
 }
 
 export function addDevice(
   db: DatabaseSync,
   customerId: string,
-  input: { brand: string; applianceType: string; modelNumber?: string; serialNumber?: string; purchaseDate?: string; purchasePrice?: number; nickname?: string; room?: string; invoiceNo?: string; source?: string }
+  input: { brand: string; applianceType: string; modelNumber?: string; serialNumber?: string; purchaseDate?: string; purchasePrice?: number; nickname?: string; room?: string; invoiceNo?: string; seller?: string; source?: string }
 ) {
   const ctx = inferApplianceContext(db, `${input.brand} ${input.applianceType}`, input.brand, input.applianceType);
   if (!ctx.applianceType) throw new Error('Please choose the appliance type.');
@@ -128,7 +129,7 @@ export function addDevice(
   const model = cleanField(input.modelNumber) || 'Not confirmed';
   db.prepare(`INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 'MODERATE', 90, ?)`).run(
     id, customerId, ctx.applianceType, brand, model, serial, input.nickname || `${brand} ${ctx.applianceType.split(' (')[0]}`, input.room || 'Home', purchaseDate,
-    input.invoiceNo || 'Self-declared', Math.max(0, Math.round(input.purchasePrice || 0)), input.source === 'INVOICE_SCAN' ? 'Invoice scan' : 'Self-added', end.toISOString().slice(0, 10), input.source || 'SELF_ADDED'
+    input.invoiceNo || 'Self-declared', Math.max(0, Math.round(input.purchasePrice || 0)), input.seller || (input.source === 'INVOICE_SCAN' ? 'Invoice scan' : 'Self-added'), end.toISOString().slice(0, 10), input.source || 'SELF_ADDED'
   );
   const o = db.prepare('SELECT * FROM orders WHERE order_id = ?').get(id) as Record<string, unknown>;
   const h = deviceHealth(db, o);

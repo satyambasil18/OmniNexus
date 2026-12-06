@@ -8,9 +8,11 @@ Support staff work in their own console. It has live dashboards, a ticket board,
 
 | Customer app | Support console |
 |---|---|
-| ![Home](docs/screenshots/02_home.jpg) | ![Support console with Gemini copilot](docs/screenshots/13_admin_overview.jpg) |
-| ![Assistant](docs/screenshots/04_assistant.jpg) | ![Password gate](docs/screenshots/16_password.jpg) |
+| ![Home](docs/screenshots/02_home.jpg) | ![Overview](docs/screenshots/13_admin_overview.jpg) |
+| ![Assistant](docs/screenshots/04_assistant.jpg) | ![Ticket drawer](docs/screenshots/15_admin_ticket_drawer.jpg) |
+| ![Booking](docs/screenshots/05_booking.jpg) | ![Password gate](docs/screenshots/16_password.jpg) |
 
+More screenshots are in [`docs/screenshots`](docs/screenshots).
 
 ---
 
@@ -19,28 +21,32 @@ Support staff work in their own console. It has live dashboards, a ticket board,
 **For customers**
 - **Fix with AI:** a Gemini Live voice session with the live camera, at about 1 frame per second. It switches language automatically, you can interrupt it, and it reads model stickers. A text chat sits alongside and uses the same tools.
 - **Device wallet:** every device shows a health score (0–100) with the reasons behind it, a warranty countdown, the next service date, its manuals and common faults. Add devices by hand or by **scanning the invoice** with Gemini Vision.
+- **Scan a new device (guided):** a **Scan new device** button on Home opens the camera (or a photo upload, or a typed description). Gemini Vision reads the sticker and a window shows the detected product, type and variant. Nothing is saved until the customer confirms it is the exact product. Then the customer uploads the invoice to get the warranty end date, expected product life and next service. The invoice is checked for forgery and AI generation (GSTIN check digit, totals, dates, price, model match, reused files, editing or AI marks in the file, and a Gemini visual inspection). Only after a final yes is the device added to the wallet and the database. The result is a risk score, not proof: doubtful invoices go to staff review, and an unverified warranty never grants a free brand visit.
 - **Grounded answers:** answers cite `[Manual: DOC, p.X, clause Y]` from **that brand's** manual. Brands that aren't catalogued fall back to the FixNexus universal guide, never to another brand's manual.
 - **Honest pricing:** a brand visit is **free under warranty**. Out of warranty, FixNexus costs **80% of the brand rate**. The app also gives repair-or-replace advice.
 - **Booking:** technicians are ranked by distance, skill, language and rating, with real free slots. Nothing is booked without an explicit confirmation. A visit OTP is issued, the SLA is tracked, and you can reschedule, cancel or rate.
 - **Human help:** live agent chat (the agent sees the AI conversation), callback booking, a manual request form with **voice dictation**, and the helpline, WhatsApp and email.
 - **Plans:** Care+ and Care Max subscriptions, and extended warranty from partner insurers.
 
+**UI:** built on the Stitch "FixNexus AI" design system (teal for verified actions, indigo for AI, navy voice and 3D stages). Details in `docs/CODE_DOCUMENTATION.md`.
+
 **For support staff**
+- A dark sidebar console with global search (Ctrl/Cmd+K), CSV export and an **Invoice reviews** queue for devices added with doubtful invoices.
 - An overview with a 14-day trend, SLA health, and breakdowns by status, city, language, brand and channel, plus urgent tickets.
 - A ticket table and kanban board with filters. The ticket drawer shows the AI transcript, the translated technician brief and the timeline.
 - Every change (status, reassign, note, callback update, request→ticket, purchase order) is **held as PENDING until the password is confirmed**. You get 3 attempts, it expires after 10 minutes, and everything is audited.
 - Queues for live chats, callbacks and written requests. Technicians, parts inventory with purchase orders, customers, the knowledge base and the audit log.
 - A **Gemini copilot** that you can type to, give a recorded voice command, or talk to over Gemini Live. It works over the ticket database with analytics tools (grouped breakdowns, a guarded read-only SQL query) and answers as a short summary plus a table ("which 5 cities have the most SLA-breached open tickets?"). Tables are built by code from the query results and any number in Gemini's sentence must appear in those results, so it cannot invent figures. It also proposes actions ("mark TKT-1001 resolved").
 
-**Synthetic data** (deterministic, rebuilt in about 1 second): 45 device types, 126 brands, 1,015 models, 921 brand manuals (4,670 passages), 2,480 error codes, 1,219 spare parts, 600 customers in 15 cities, 1,801 devices, 1,305 technicians with 65,250 slots, 490 tickets with timelines, callbacks, requests, live chats, plans and warranty offers.
+**Synthetic data** (deterministic, rebuilt in about 6 seconds): 45 device types, 126 brands, 2,008 models, 1,842 brand manuals (9,340 passages), 4,960 error codes, 2,438 inventory records across service hubs, 1,200 customers in 15 cities, 3,660 devices, 2,610 technicians with 130,500 slots, 980 tickets with timelines, 140 callbacks, 110 support requests, 8 human handoffs, 50 purchase orders, and 540 warranty offers. The 45 device types and 126 brand taxonomy entries remain stable; the operational dataset is expanded around them.
 
 ## Quick start
 
 Requirements: **Node.js 22.5 or newer** (uses the built-in `node:sqlite`). A Gemini API key is optional.
 
 ```bash
-git clone https://github.com/satyambasil18/OmniNexus.git
-cd OmniNexus/VoxNexus
+git clone https://github.com/satyambasil18/OmniNexus-Original-.git
+cd OmniNexus-Original-
 npm install
 cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
 # put your GEMINI_API_KEY in .env (optional, see below)
@@ -117,7 +123,7 @@ src/
   user/                     customer app (Home, Assistant, Booking, Help, Tickets, Support, Plans)
   admin/                    support console (Overview, Tickets, Queues, Ops, Copilot, password gate)
   components/ live/ audio/  UI kit, charts, 3D flow, Gemini Live client, mic/speaker engine
-docs/screenshots/           screenshots
+docs/                       code documentation and screenshots
 Dockerfile, cloudbuild.yaml, scripts/deploy-cloudrun.sh
 ```
 
@@ -140,10 +146,12 @@ See [`.env.example`](.env.example). Key variables: `GEMINI_API_KEY`, `GEMINI_FAL
 
 Model names change often. Set `GEMINI_LIVE_MODEL` to a Live (native-audio) model that your key can use, as listed in Google AI Studio. Then open `/api/health?checkLive=1`, which tries a real Live connection and reports the result.
 
+## Docs
+
+- [Code documentation](docs/CODE_DOCUMENTATION.md): architecture, flows, modules, data model, API reference, business rules
+- [Push to GitHub](DEPLOY_GITHUB.md)
+- [Deploy to Google Cloud Run](DEPLOY_GCP_CLOUD_RUN.md)
+
 ## Notes
 
 All customers, phone numbers, manuals and prices are **synthetic demo data**. The helpline, WhatsApp and email values are placeholders; replace them before any real use. Set `DEMO_MODE=false` to hide the demo credentials on the login page.
-
-## License
-
-Copyright © 2026 Satyam Gupta (Team VoxNexus). All rights reserved. See [LICENSE](LICENSE).

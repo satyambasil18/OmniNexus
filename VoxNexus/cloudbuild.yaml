@@ -20,15 +20,16 @@ steps:
       - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID
       - --region=${_REGION}
       - --platform=managed
+      - --service-account=fixnexus-run@${PROJECT_ID}.iam.gserviceaccount.com
       - --allow-unauthenticated
       - --port=8080
       - --cpu=1
       - --memory=1Gi
-      - --min-instances=1
+      - --cpu-boost
+      - --min-instances=0
       - --max-instances=1
       - --session-affinity
       - --timeout=3600
-      - --set-secrets=GEMINI_API_KEY=gemini-api-key:latest
-      - --set-env-vars=DEMO_MODE=true
+      - --set-env-vars=GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=global,GOOGLE_CLOUD_LIVE_LOCATION=us-central1,DATA_BUCKET=${PROJECT_ID}-fixnexus-data,DEMO_MODE=true
 options:
   logging: CLOUD_LOGGING_ONLY

@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { detectLanguageFromText } from '../config/languages.ts';
 import { logAudit } from './audit.ts';
 import { inferApplianceContext, isUnknownBrand } from './catalogue.ts';
-import { generateJson } from './gemini.ts';
+import { gemini, generateGroundedWebAnswer, generateJson } from './gemini.ts';
 import { detectSafetyRisk, lookupManual } from './triageEngine.ts';
 
 /**
@@ -39,8 +39,37 @@ export interface RagResponse {
   matchedErrorCode: { code: string; meaning: string; selfFixable: boolean; safetyCritical: boolean; estRepairMins: number; tatHours: number } | null;
   partStock: { sku: string; partName: string; stockQty: number; stockStatus: string; warehouseCity: string; unitPriceInr: number } | null;
   followUps: string[];
-  mode: 'GEMINI_RAG' | 'LOCAL_RAG';
+  webSources?: Array<{ title: string; uri: string }>;
+  mode: 'HYBRID_RAG' | 'GEMINI_RAG' | 'GOOGLE_GROUNDED' | 'LOCAL_RAG';
   latencyMs: number;
+}
+
+const chunkEmbedCache = new Map<string, number[]>();
+
+function cosineSim(a: number[], b: number[]): number {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  return na && nb ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
+}
+
+async function embedText(text: string): Promise<number[] | null> {
+  const ai = gemini();
+  if (!ai) return null;
+  try {
+    const res = await ai.models.embedContent({ model: 'text-embedding-004', contents: text.slice(0, 1200) });
+    const vals = (res as { embeddings?: Array<{ values?: number[] }>; embedding?: { values?: number[] } }).embeddings?.[0]?.values
+      ?? (res as { embedding?: { values?: number[] } }).embedding?.values;
+    return Array.isArray(vals) && vals.length ? vals : null;
+  } catch {
+    return null;
+  }
 }
 
 const SYNONYMS: Array<[RegExp, string[]]> = [
@@ -109,7 +138,7 @@ export async function runRag(
   if (!pool.length) pool = db.prepare(`SELECT * FROM manual_chunks WHERE brand = 'FixNexus Universal'`).all() as Array<Record<string, unknown>>;
 
   const appIntent = /\b(app|application|login|firmware|ota|update|pair|pairing|sync|offline|account|password)\b/i.test(input.query);
-  const scored = pool
+  const bm25 = pool
     .map((c) => {
       const tags = String(c.tags);
       const hay = `${c.title} ${c.content}`.toLowerCase();
@@ -124,7 +153,35 @@ export async function runRag(
     })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 5);
+    .slice(0, 16);
+
+  // Hybrid retrieval: re-rank top keyword candidates with Gemini embedding cosine similarity when online.
+  let hybridUsed = false;
+  if (bm25.length > 1 && gemini()) {
+    const qVec = await embedText(`${ctx.brand || ''} ${ctx.applianceType || ''} ${input.query}`);
+    if (qVec) {
+      await Promise.all(
+        bm25.slice(0, 8).map(async (item) => {
+          const cid = String(item.row.chunk_id);
+          let cVec = chunkEmbedCache.get(cid);
+          if (!cVec) {
+            const emb = await embedText(`${item.row.brand} ${item.row.appliance_type} ${item.row.title} ${String(item.row.content).slice(0, 400)}`);
+            if (emb) {
+              if (chunkEmbedCache.size > 1000) chunkEmbedCache.clear();
+              chunkEmbedCache.set(cid, emb);
+              cVec = emb;
+            }
+          }
+          if (cVec) {
+            item.score = Number((item.score + cosineSim(qVec, cVec) * 10).toFixed(2));
+            hybridUsed = true;
+          }
+        })
+      );
+      bm25.sort((a, b) => b.score - a.score);
+    }
+  }
+  const scored = bm25.slice(0, 5);
 
   const citations: RagCitation[] = scored.map(({ row, score }) => ({
     chunkId: String(row.chunk_id), docId: String(row.doc_id), brand: String(row.brand), title: String(row.title), page: Number(row.page), clauseId: String(row.clause_id),
@@ -144,6 +201,7 @@ export async function runRag(
   let steps = manual?.steps ?? [];
   let action = defaultAction;
   let followUps: string[] = [];
+  let webSources: Array<{ title: string; uri: string }> | undefined;
   let mode: RagResponse['mode'] = 'LOCAL_RAG';
 
   if (citations.length && !needsClarify) {
@@ -166,7 +224,22 @@ Steps: short numbered actions in ${language}. follow_ups: 2 short suggested next
       action = safety ? 'ESCALATE_TO_HUMAN' : res.data.recommended_action || defaultAction;
       if (res.data.steps?.length && !safety) steps = res.data.steps;
       followUps = res.data.follow_ups || [];
-      mode = 'GEMINI_RAG';
+      mode = hybridUsed ? 'HYBRID_RAG' : 'GEMINI_RAG';
+    }
+  }
+  const manualDidNotAnswer = !answer || /do not contain|not covered in|not mentioned in|no information.*manual|does not explain/i.test(answer);
+  if (!safety && manualDidNotAnswer && (citations.length === 0 || !manual?.found || /do not contain|not covered in|not mentioned in|no information.*manual|does not explain/i.test(answer))) {
+    const web = await generateGroundedWebAnswer({
+      prompt: `Answer this customer question in ${language} (2-4 concise sentences, helpful and accurate, grounded in Google Search results). Question: "${input.query}"${ctx.brand || ctx.applianceType ? ` (Context device: ${ctx.brand || ''} ${ctx.applianceType || ''})` : ''}. Do NOT invent FixNexus prices, warranty dates, or manual clause numbers.`,
+      timeoutMs: 9000,
+    });
+    if (web.ok && web.data?.answer) {
+      answer = web.data.answer;
+      webSources = web.data.sources;
+      mode = 'GOOGLE_GROUNDED';
+      action = 'CLARIFY';
+      steps = [];
+      followUps = ctx.applianceType ? ['Book a technician', 'Talk to a support agent'] : [];
     }
   }
 
@@ -203,6 +276,7 @@ Steps: short numbered actions in ${language}. follow_ups: 2 short suggested next
     matchedErrorCode: manual?.found ? { code: manual.error_code!, meaning: manual.meaning!, selfFixable: manual.self_fixable, safetyCritical: manual.safety_critical, estRepairMins: manual.est_repair_mins, tatHours: manual.tat_hours } : null,
     partStock,
     followUps,
+    ...(webSources?.length ? { webSources } : {}),
     mode,
     latencyMs: Math.round(performance.now() - t0),
   };

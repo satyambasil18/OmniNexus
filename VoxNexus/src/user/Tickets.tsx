@@ -7,7 +7,7 @@ import { useData } from '../lib/hooks';
 import { navigate, useRoute } from '../lib/router';
 import type { Row } from '../lib/types';
 import { toast, toastError } from '../store/app';
-import { Badge, Empty, Modal, SectionHeader, Segmented, Skeleton, Spinner, StatusPill } from '../components/ui';
+import { Badge, Empty, Modal, OtpReveal, SectionHeader, Segmented, Skeleton, Spinner, StatusPill } from '../components/ui';
 
 const FLOW = ['BOOKED', 'ASSIGNED', 'ON_THE_WAY', 'IN_PROGRESS', 'RESOLVED'];
 const DONE = ['RESOLVED', 'CLOSED', 'CANCELLED'];
@@ -78,7 +78,7 @@ function TicketDetail({ id, onChanged }: { id: string; onChanged: () => void }) 
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="card-sub p-3"><div className="flex items-center gap-1.5 text-xs text-slate-600"><CalendarCheck className="h-3.5 w-3.5" />Visit</div><div className="mt-1 text-sm font-semibold text-slate-900">{t.slot_date ? `${fmtDate(t.slot_date)}, ${t.slot_window}` : 'To be scheduled'}</div></div>
-        <div className="card-sub p-3"><div className="flex items-center gap-1.5 text-xs text-slate-600"><KeyRound className="h-3.5 w-3.5" />Visit OTP</div><div className="mt-1 font-mono text-lg font-bold tracking-widest text-slate-900">{open ? t.otp_code : '—'}</div></div>
+        <div className="card-sub p-3"><div className="flex items-center gap-1.5 text-xs text-slate-600"><KeyRound className="h-3.5 w-3.5" />Visit OTP</div><div className="mt-1"><OtpReveal otp={t.otp_code} active={open} /></div></div>
         <div className="card-sub p-3"><div className="text-xs text-slate-600">Service promise</div><div className={`mt-1 text-sm font-semibold ${SLA_STYLE[open ? String((t.sla as Row)?.state) : 'CLOSED']}`}>{open ? slaText(t.sla as Row) : t.resolved_at ? `Done ${timeAgo(t.resolved_at)}` : 'Closed'}</div></div>
       </div>
 
@@ -94,6 +94,14 @@ function TicketDetail({ id, onChanged }: { id: string; onChanged: () => void }) 
         </div>
       )}
 
+      {Boolean(t.tech_brief_translated) && (
+        <div className="rounded-[14px] border border-indigo-200 bg-fx-indigoSoft p-4">
+          <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-indigo-700"><Languages className="h-3.5 w-3.5" /> Translated service brief{t.tech_language ? ` (${String(t.tech_language)})` : ''}</div>
+          <p className="text-sm text-fx-ink">{String(t.tech_brief_translated)}</p>
+          {t.manual_citation && <p className="mt-2 font-mono text-[11px] text-fx-variant">{String(t.manual_citation)}</p>}
+        </div>
+      )}
+
       <div>
         <div className="mb-2 text-sm font-semibold text-slate-900">Timeline</div>
         <ol className="relative space-y-3 border-l border-slate-900/10 pl-5">
@@ -106,8 +114,6 @@ function TicketDetail({ id, onChanged }: { id: string; onChanged: () => void }) 
           ))}
         </ol>
       </div>
-
-      {t.manual_citation && <p className="font-mono text-[11px] text-slate-500">{t.manual_citation}</p>}
 
       <div className="flex flex-wrap gap-2 border-t border-slate-900/[0.06] pt-4">
         {open && <button className="btn-ghost btn-sm" onClick={() => { setSlot(''); setModal('reschedule'); }}><CalendarCheck className="h-4 w-4" />Reschedule</button>}
@@ -140,11 +146,13 @@ function TicketDetail({ id, onChanged }: { id: string; onChanged: () => void }) 
 export default function Tickets() {
   const { param } = useRoute();
   const [tab, setTab] = useState<'active' | 'past'>('active');
+  const [chip, setChip] = useState<'ALL' | 'OPEN' | 'PROGRESS' | 'DONE'>('ALL');
   const { data, loading, reload } = useData(() => api.get<{ tickets: Row[] }>('/me/tickets'), [], ['ticket_updated']);
   const all = data?.tickets || [];
   const active = all.filter((t) => !DONE.includes(String(t.status)));
   const past = all.filter((t) => DONE.includes(String(t.status)));
-  const list = tab === 'active' ? active : past;
+  const base = chip === 'ALL' ? (tab === 'active' ? active : past) : chip === 'DONE' ? past : active.filter((t) => (chip === 'PROGRESS' ? ['ON_THE_WAY', 'IN_PROGRESS', 'AWAITING_PARTS'].includes(String(t.status)) : ['BOOKED', 'ASSIGNED', 'NEW', 'OPEN'].includes(String(t.status))));
+  const list = base;
   const selected = param || list[0]?.ticket_id;
   return (
     <div>
@@ -152,13 +160,33 @@ export default function Tickets() {
       {loading && !data ? <Skeleton className="h-80" /> : !all.length ? (
         <Empty icon={<Ticket className="h-6 w-6" />} title="No tickets yet" body="When you book a repair it shows up here with live updates." action={<button className="btn-primary" onClick={() => navigate('assistant')}>Start a repair</button>} />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {[
+              { label: 'Booked', count: all.filter((t) => ['BOOKED', 'NEW', 'OPEN'].includes(String(t.status))).length, targetTab: 'active' as const, targetChip: 'OPEN' as const, cls: 'text-light-primary border-light-primary/20 bg-teal-soft/50' },
+              { label: 'Assigned', count: all.filter((t) => String(t.status) === 'ASSIGNED').length, targetTab: 'active' as const, targetChip: 'OPEN' as const, cls: 'text-light-secondary border-light-secondary/20 bg-indigo-soft/50' },
+              { label: 'Arriving / Active', count: all.filter((t) => ['ON_THE_WAY', 'IN_PROGRESS', 'AWAITING_PARTS'].includes(String(t.status))).length, targetTab: 'active' as const, targetChip: 'PROGRESS' as const, cls: 'text-amber-attention border-amber-attention/25 bg-amber-soft/70' },
+              { label: 'Resolved', count: all.filter((t) => ['RESOLVED', 'CLOSED'].includes(String(t.status))).length, targetTab: 'past' as const, targetChip: 'DONE' as const, cls: 'text-light-success border-light-success/25 bg-light-success-container/40' },
+            ].map((m) => (
+              <button
+                key={m.label}
+                type="button"
+                onClick={() => { setTab(m.targetTab); setChip(m.targetChip); }}
+                className={`rounded-[12px] border p-3 text-left transition hover:shadow-sm ${m.cls}`}
+              >
+                <div className="text-[11px] font-semibold uppercase tracking-wide opacity-85">{m.label}</div>
+                <div className="mt-0.5 font-display text-2xl font-bold">{m.count}</div>
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
           <div className="space-y-3">
-            <Segmented value={tab} onChange={setTab} options={[{ value: 'active', label: 'Active', count: active.length }, { value: 'past', label: 'Past', count: past.length }]} />
+            <Segmented value={tab} onChange={(v) => { setTab(v); setChip('ALL'); }} options={[{ value: 'active', label: 'Active', count: active.length }, { value: 'past', label: 'Past', count: past.length }]} />
+            <div className="flex flex-wrap gap-1.5">{([['ALL', 'All'], ['OPEN', 'Open'], ['PROGRESS', 'In progress'], ['DONE', 'Done']] as const).map(([k, l]) => <button key={k} onClick={() => setChip(k)} className={`chip ${chip === k ? 'border-teal-700 bg-teal-700 text-white' : 'border-fx-line bg-white text-fx-variant hover:border-teal-700'}`}>{l}</button>)}</div>
             <ul className="max-h-[70vh] space-y-2 overflow-y-auto pr-1">
               {list.map((t) => (
                 <li key={t.ticket_id}>
-                  <button onClick={() => navigate('tickets', String(t.ticket_id))} className={`card w-full p-3 text-left transition ${selected === t.ticket_id ? 'border-cyan-400/40 shadow-glow' : 'card-hover'}`}>
+                  <button onClick={() => navigate('tickets', String(t.ticket_id))} className={`card w-full p-3 text-left transition ${selected === t.ticket_id ? 'border-teal-700 bg-fx-tealSoft/50' : 'card-hover'}`}>
                     <div className="flex items-center justify-between"><span className="font-mono text-xs text-slate-600">{t.ticket_id}</span><StatusPill status={String(t.status)} /></div>
                     <div className="mt-1 truncate text-sm font-medium text-slate-900">{t.brand} {String(t.appliance_type).split(' (')[0]}</div>
                     <div className="truncate text-xs text-slate-600">{t.issue_summary}</div>
@@ -170,6 +198,7 @@ export default function Tickets() {
             </ul>
           </div>
           {selected ? <TicketDetail id={String(selected)} onChanged={() => reload(true)} /> : <Empty icon={<Ticket className="h-6 w-6" />} title="Select a ticket" />}
+        </div>
         </div>
       )}
     </div>

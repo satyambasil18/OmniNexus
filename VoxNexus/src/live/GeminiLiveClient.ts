@@ -31,6 +31,10 @@ interface StartOptions {
 }
 
 export class GeminiLiveClient {
+  setMuted(muted: boolean): void { this.audio.setMuted(muted); }
+  /** Cut the assistant off mid-sentence, like talking over it. */
+  interrupt(): void { this.audio.stopPlaybackImmediately(); this.hooks?.onInterrupted?.(); this.setState('listening'); }
+
   private session: Session | null = null;
   private audio = new AudioEngine();
   private hooks: LiveHooks | null = null;
@@ -110,8 +114,60 @@ export class GeminiLiveClient {
   private async connect(): Promise<void> {
     const o = this.opts!;
     const resp = await fetch(`${this.base()}/live/token`, { method: 'POST', headers: this.headers(), body: JSON.stringify(o.role === 'USER' ? { sessionId: o.sessionId, voiceName: o.voiceName } : {}) });
-    const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; token?: string; model?: string; error?: string };
+    const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; mode?: 'ephemeral' | 'proxy'; wsPath?: string; token?: string; model?: string; error?: string };
     if (!resp.ok || !data.ok || !data.token) throw new Error(data.error || 'Could not start Gemini Live.');
+
+    const handleClose = (code?: number, reason?: string) => {
+      if (this.closedByUser) return this.setState('idle');
+      if ((code === 1000 || code === 1006 || code === 1011) && this.reconnects < 3) {
+        this.reconnects++;
+        this.setState('reconnecting');
+        this.hooks?.onNotice?.(`Reconnecting voice (${this.reconnects}/3)…`);
+        window.setTimeout(() => void this.connect().catch((e) => {
+          this.hooks?.onError(`Reconnect failed: ${e instanceof Error ? e.message : String(e)}`);
+          this.setState('error');
+        }), 800 * this.reconnects);
+      } else {
+        this.hooks?.onError(`Voice session closed (${code || 'unknown'}). ${reason || ''} Switch to text chat to continue.`.trim());
+        this.setState('error');
+      }
+    };
+
+    if (data.mode === 'proxy') {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const qs = new URLSearchParams({ ticket: data.token, ...(this.resumptionHandle ? { handle: this.resumptionHandle } : {}) });
+      const ws = new WebSocket(`${proto}//${window.location.host}${data.wsPath || '/api/live/ws'}?${qs.toString()}`);
+      await new Promise<void>((resolve, reject) => {
+        ws.onopen = () => {
+          this.reconnects = 0;
+          this.hooks?.onNotice?.(null);
+          resolve();
+        };
+        ws.onerror = () => {
+          this.hooks?.onError('Gemini Live error: socket error');
+          reject(new Error('Could not connect to Live WebSocket proxy.'));
+        };
+        ws.onmessage = (ev) => {
+          try {
+            void this.onMessage(JSON.parse(String(ev.data)) as LiveServerMessage);
+          } catch {
+            /* ignore malformed frames */
+          }
+        };
+        ws.onclose = (ev) => handleClose(ev.code, ev.reason);
+      });
+      const sendFrame = (payload: Record<string, unknown>) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+      };
+      this.session = {
+        sendRealtimeInput: (input: Parameters<Session['sendRealtimeInput']>[0]) => sendFrame({ type: 'realtimeInput', input }),
+        sendClientContent: (content: Parameters<Session['sendClientContent']>[0]) => sendFrame({ type: 'clientContent', content }),
+        sendToolResponse: (response: Parameters<Session['sendToolResponse']>[0]) => sendFrame({ type: 'toolResponse', response }),
+        close: () => ws.close(),
+      } as unknown as Session;
+      this.setState('listening');
+      return;
+    }
 
     const ai = new GoogleGenAI({ apiKey: data.token, httpOptions: { apiVersion: 'v1alpha' } });
     this.session = await ai.live.connect({
@@ -124,22 +180,7 @@ export class GeminiLiveClient {
         },
         onmessage: (m) => void this.onMessage(m),
         onerror: (e) => this.hooks?.onError(`Gemini Live error: ${e?.message || 'socket error'}`),
-        onclose: (ev) => {
-          if (this.closedByUser) return this.setState('idle');
-          const code = ev?.code;
-          if ((code === 1000 || code === 1006 || code === 1011) && this.reconnects < 3) {
-            this.reconnects++;
-            this.setState('reconnecting');
-            this.hooks?.onNotice?.(`Reconnecting voice (${this.reconnects}/3)…`);
-            window.setTimeout(() => void this.connect().catch((e) => {
-              this.hooks?.onError(`Reconnect failed: ${e instanceof Error ? e.message : String(e)}`);
-              this.setState('error');
-            }), 800 * this.reconnects);
-          } else {
-            this.hooks?.onError(`Voice session closed (${code || 'unknown'}). ${ev?.reason || ''} Switch to text chat to continue.`.trim());
-            this.setState('error');
-          }
-        },
+        onclose: (ev) => handleClose(ev?.code, ev?.reason),
       },
     });
     this.setState('listening');

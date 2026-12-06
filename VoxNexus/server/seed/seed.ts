@@ -58,6 +58,8 @@ export const SLOT_WINDOWS = ['09:00-11:00', '11:00-13:00', '13:00-15:00', '15:00
 const ROOMS = ['Living room', 'Bedroom', 'Kitchen', 'Study', 'Balcony', 'Utility area', 'Kids room', 'Office'];
 const AVATAR_COLORS = ['#22D3EE', '#8B5CF6', '#F472B6', '#F59E0B', '#10B981', '#60A5FA', '#FB7185', '#A3E635'];
 const SYNTHETIC = 'Synthetic demo content, not an official brand manual.';
+// Keep the demo world broad enough to exercise the same flows at twice the scale.
+const SEED_SCALE = 2;
 
 const SERVICE_INTERVAL: Record<string, number> = {
   'Air Conditioner (Split)': 6, 'Window AC': 6, 'Water Purifier (RO)': 6, Chimney: 6, 'Washing Machine (Top & Front Load)': 12,
@@ -151,6 +153,17 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       ['Philips', 'Air Fryer', 'HD9252-90', 7995, 2024],
       ['Yale', 'Smart Door Lock', 'YDME-100-NXT', 21990, 2024],
       ['Epson', 'Projector', 'EH-TW750', 79990, 2023],
+      ['Dell', 'Mouse', 'MS3320W', 1599, 2024],
+      ['Dell', 'Mouse', 'MS116-OPTICAL', 499, 2024],
+      ['Logitech', 'Mouse', 'MX-MASTER-3S', 9495, 2023],
+      ['Logitech', 'Keyboard', 'MX-KEYS-S', 11495, 2024],
+      ['Keychron', 'Keyboard', 'K2-PRO-RGB', 9999, 2024],
+      ['Dell', 'Monitor', 'S2722QC-4K', 34999, 2023],
+      ['Logitech', 'Webcam', 'BRIO-4K-PRO', 17995, 2023],
+      ['Nothing', 'TWS Earbuds', 'EAR-2-ANC', 9999, 2024],
+      ['DeLonghi', 'Espresso Machine', 'DEDICA-EC685', 22990, 2023],
+      ['Ultrahuman', 'Smart Ring', 'RING-AIR-GEN2', 28499, 2024],
+      ['Meta', 'VR Headset', 'QUEST-3-128', 49990, 2024],
     ];
     for (const [b, t, m, mrp, y] of iconic) addModel(b, t, m, mrp, y, 'Flagship');
     const SERIES = ['Pro', 'Neo', 'Smart', 'Eco', 'Max', 'Plus', 'Lite', 'Ultra', 'Prime', 'Air'];
@@ -158,7 +171,7 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       for (const type of b.types) {
         const td = typeByName.get(type);
         if (!td) continue;
-        const count = b.mult >= 1.1 ? 3 : 2;
+        const count = (b.mult >= 1.1 ? 3 : 2) * SEED_SCALE;
         for (let k = 0; k < count; k++) {
           const series = SERIES[(k * 3 + b.name.length + td.typeId.length) % SERIES.length];
           const model = `${brandCode(b.name).slice(0, 3)}-${td.typeId.slice(4)}${series.slice(0, 1)}${randInt(100, 999)}${k === 0 ? 'X' : k === 1 ? 'S' : 'Z'}`;
@@ -212,6 +225,20 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       }
     }
 
+    // Give each spare a second independent stock record in another service hub.
+    // This doubles inventory choice without changing the compatible part codes.
+    const seededParts = db.prepare('SELECT * FROM parts_inventory ORDER BY sku').all() as Array<Record<string, unknown>>;
+    for (const row of seededParts) {
+      const sku = `SKU-${String(skuSeq++).padStart(5, '0')}`;
+      const city = CITIES[(skuSeq + String(row.brand).length + 5) % CITIES.length].city;
+      const qty = randInt(0, 48);
+      const threshold = Number(row.reorder_threshold);
+      const status = qty === 0 ? 'NEEDS_ORDER' : qty <= threshold ? 'LOW_STOCK' : 'IN_STOCK';
+      insPart.run(sku, String(row.part_code), `${row.part_name} · ${city} hub`, String(row.brand), String(row.appliance_type), String(row.compatible_models_json),
+        Number(row.unit_price_inr), qty, threshold, city, SUPPLIERS[skuSeq % SUPPLIERS.length], randInt(2, 7), status,
+        status === 'NEEDS_ORDER' && chance(0.4) ? 10 : 0, offsetIstIso(-randInt(1440, 1440 * 40)));
+    }
+
     // ------------------------------------------------------------------ manuals, chunks, error codes, warranty policies (brand-specific)
     const insManual = db.prepare(`INSERT INTO manuals VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
     const insChunk = db.prepare(`INSERT INTO manual_chunks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -219,8 +246,11 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
     const insPolicy = db.prepare(`INSERT INTO warranty_policies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     let chunkSeq = 1;
     let errSeq = 1;
-    const chunk = (docId: string, brand: string, type: string, kind: 'DEVICE' | 'APPLICATION', page: number, clause: string, section: string, title: string, content: string, tags: string) =>
-      insChunk.run(`CHK-${String(chunkSeq++).padStart(5, '0')}`, docId, brand, type, kind, page, clause, section, title, `${content} ${SYNTHETIC}`, tags.toLowerCase(), SYNTHETIC);
+    const chunk = (docId: string, brand: string, type: string, kind: 'DEVICE' | 'APPLICATION', page: number, clause: string, section: string, title: string, content: string, tags: string) => {
+      const values = [brand, type, kind, page, clause, section, title, `${content} ${SYNTHETIC}`, tags.toLowerCase(), SYNTHETIC] as const;
+      insChunk.run(`CHK-${String(chunkSeq++).padStart(5, '0')}`, docId, ...values);
+      insChunk.run(`CHK-${String(chunkSeq++).padStart(5, '0')}`, `${docId}-FIELD-2026`, ...values);
+    };
 
     const GENERIC_CODES = [
       { code: 'PWR-DEAD', symptom: 'No power LED and no response when switched on', meaning: 'Supply issue, blown fuse or standby rail failure', selfFixable: true, safetyCritical: false, steps: ['Test another appliance in the same socket to confirm power.', 'Check the plug, cord and any stabiliser or extension board for loose contacts.', 'Switch off for 2 minutes and plug directly into the wall socket.'] },
@@ -237,6 +267,8 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
         const appDocId = `${bc}-${td.typeId.replace('APP-', 'T')}-APP-2025`;
         insManual.run(docId, b.name, type, 'DEVICE', `${b.name} ${type} Service & User Manual`, `v${randInt(2, 6)}.${randInt(0, 9)}`, 24 + randInt(0, 30), offsetIstDate(-randInt(30, 400)));
         insManual.run(appDocId, b.name, type, 'APPLICATION', `${b.name} ${td.appName} Guide`, `v${randInt(1, 4)}.${randInt(0, 9)}`, 8 + randInt(0, 8), offsetIstDate(-randInt(10, 200)));
+        insManual.run(`${docId}-FIELD-2026`, b.name, type, 'DEVICE', `${b.name} ${type} Field Diagnostics & Repair Guide`, 'v1.0', 24 + randInt(0, 30), offsetIstDate(-randInt(0, 45)));
+        insManual.run(`${appDocId}-FIELD-2026`, b.name, type, 'APPLICATION', `${b.name} ${td.appName} Extended Digital Guide`, 'v1.0', 8 + randInt(0, 8), offsetIstDate(-randInt(0, 45)));
 
         chunk(docId, b.name, type, 'DEVICE', 3, '1.1', 'Safety', `${b.name} ${type}: electrical and thermal safety`,
           `Before opening any cover on the ${b.name} ${type}, switch off the wall MCB. If there is a burning smell, sparks, smoke, gas/refrigerant hiss, water near live parts or any shock, stop all self-help steps, isolate power from a safe distance and contact a certified technician.`,
@@ -263,6 +295,7 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
           const tat = e.safetyCritical ? CONFIG.HIGH_PRIORITY_TAT_HOURS : e.selfFixable ? 24 : CONFIG.STANDARD_TAT_HOURS;
           const sop = { tools: ['Multimeter', 'Insulated screwdriver set'], checks: [`Verify ${e.code} on display/LED`, 'Check supply voltage'], safety: e.safetyCritical ? 'Isolate power, PPE mandatory' : 'Standard ESD care' };
           insErr.run(`ERR-${String(errSeq++).padStart(5, '0')}`, type, b.name, e.code, e.symptom, e.meaning, e.partCode, sku, e.selfFixable ? 1 : 0, e.safetyCritical ? 1 : 0, td.avgRepairMins + randInt(-10, 20), tat, docId, page, clause, JSON.stringify(e.steps), JSON.stringify(sop));
+          insErr.run(`ERR-${String(errSeq++).padStart(5, '0')}`, type, b.name, e.code, e.symptom, e.meaning, e.partCode, sku, e.selfFixable ? 1 : 0, e.safetyCritical ? 1 : 0, td.avgRepairMins + randInt(-10, 20), tat, `${docId}-FIELD-2026`, page, clause, JSON.stringify(e.steps), JSON.stringify(sop));
           chunk(docId, b.name, type, 'DEVICE', page, clause, 'Error codes', `${b.name} ${type} error ${e.code}`,
             `Code ${e.code}: ${e.symptom}. Meaning: ${e.meaning}. ${e.safetyCritical ? 'SAFETY: isolate power and call a technician, no self-repair.' : e.selfFixable ? `Customer self-help: ${e.steps.join(' ')}` : 'Requires a technician visit; probable part ' + e.partCode + '.'}`,
             `${b.name} ${type} ${e.code} ${e.symptom} ${e.meaning}`);
@@ -277,10 +310,12 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       // generic FixNexus manual so unknown brands still get cited guidance
       const docId = `FNX-${td.typeId.replace('APP-', 'T')}-UNIVERSAL-2025`;
       insManual.run(docId, 'FixNexus Universal', td.name, 'DEVICE', `FixNexus Multi-brand ${td.name} Field Guide`, 'v1.0', 20, offsetIstDate(-60));
+      insManual.run(`${docId}-FIELD-2026`, 'FixNexus Universal', td.name, 'DEVICE', `FixNexus Multi-brand ${td.name} Diagnostic Playbook`, 'v1.0', 20, offsetIstDate(-15));
       td.errorCodes.forEach((e, idx) => {
         const usku = skuIndex.get(`FixNexus Universal|${td.name}|${e.partCode}`) || 'N/A';
         const tat = e.safetyCritical ? CONFIG.HIGH_PRIORITY_TAT_HOURS : e.selfFixable ? 24 : CONFIG.STANDARD_TAT_HOURS;
         insErr.run(`ERR-${String(errSeq++).padStart(5, '0')}`, td.name, 'FixNexus Universal', e.code, e.symptom, e.meaning, e.partCode, usku, e.selfFixable ? 1 : 0, e.safetyCritical ? 1 : 0, td.avgRepairMins, tat, docId, 10 + idx, `U${idx + 1}`, JSON.stringify(e.steps), '{}');
+        insErr.run(`ERR-${String(errSeq++).padStart(5, '0')}`, td.name, 'FixNexus Universal', e.code, e.symptom, e.meaning, e.partCode, usku, e.selfFixable ? 1 : 0, e.safetyCritical ? 1 : 0, td.avgRepairMins, tat, `${docId}-FIELD-2026`, 10 + idx, `U${idx + 1}`, JSON.stringify(e.steps), '{}');
         chunk(docId, 'FixNexus Universal', td.name, 'DEVICE', 10 + idx, `U${idx + 1}`, 'Multi-brand faults', `${td.name}: ${e.symptom}`,
           `Common multi-brand fault: ${e.symptom}. Likely cause: ${e.meaning}. ${e.safetyCritical ? 'Isolate power and escalate.' : e.selfFixable ? e.steps.join(' ') : 'Technician visit required.'}`, `${td.name} ${e.code} ${e.symptom} universal multi-brand`);
       });
@@ -305,7 +340,7 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       insCust.run(p.customerId, p.name, p.username, hash, salt, `${p.username}@fixnexus.demo`, phone, p.city, `${city.pincodePrefix}${String(randInt(1, 99)).padStart(2, '0')}`, p.address, lat, lng, p.language, AVATAR_COLORS[i % AVATAR_COLORS.length], p.plan, 1, p.tagline, offsetIstDate(-randInt(120, 900)));
       customers.push({ id: p.customerId, name: p.name, city, lat, lng, lang: p.language, phone, persona: true });
     });
-    for (let i = customers.length + 1; i <= 600; i++) {
+      for (let i = customers.length + 1; i <= 600 * SEED_SCALE; i++) {
       const city = CITIES[i % CITIES.length];
       const lang = pick(city.langs);
       const firsts = FIRST_NAMES[lang] || FIRST_NAMES.Hindi;
@@ -382,11 +417,12 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       // 50 FixNexus multi-brand techs + one authorised tech for each of the 25 core brands + 12 more authorised partners
       const extraAuth = Array.from({ length: 12 }, () => pick(topBrands.filter((b) => !baseBrandNames.includes(b))));
       const authBrands = [...baseBrandNames, ...extraAuth];
-      for (let k = 0; k < 50 + authBrands.length; k++) {
-        const provider = k < 50 ? 'FIXNEXUS' : 'AUTHORISED';
+      const scaledAuthBrands = [...authBrands, ...baseBrandNames, ...extraAuth];
+      for (let k = 0; k < 100 + scaledAuthBrands.length; k++) {
+        const provider = k < 100 ? 'FIXNEXUS' : 'AUTHORISED';
         const lang = pick(city.langs);
         const name = `${pick(FIRST_NAMES[lang] || FIRST_NAMES.Hindi)} ${pick(LAST_NAMES[lang] || LAST_NAMES.Hindi)}`;
-        const brandAuth = provider === 'AUTHORISED' ? authBrands[k - 50] : null;
+        const brandAuth = provider === 'AUTHORISED' ? scaledAuthBrands[k - 100] : null;
         const brandTypes = brandAuth ? ALL_BRANDS.find((b) => b.name === brandAuth)?.types || [] : [];
         const skills = provider === 'FIXNEXUS'
           ? Array.from(new Set(Array.from({ length: randInt(5, 10) }, () => pick(APPLIANCE_TYPES).name)))
@@ -432,7 +468,7 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       ESCALATED: 'Escalated to the human support team for safety review.',
     };
     const targets: TicketStatus[] = [];
-    for (let i = 0; i < 480; i++) {
+    for (let i = 0; i < 480 * SEED_SCALE; i++) {
       const r = rand();
       targets.push(r < 0.42 ? 'CLOSED' : r < 0.55 ? 'RESOLVED' : r < 0.64 ? 'ASSIGNED' : r < 0.7 ? 'ON_THE_WAY' : r < 0.76 ? 'IN_PROGRESS' : r < 0.82 ? 'AWAITING_PARTS' : r < 0.87 ? 'BOOKED' : r < 0.93 ? 'CANCELLED' : 'ESCALATED');
     }
@@ -441,9 +477,11 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       ['CUST-004', 'CLOSED', 0], ['CUST-005', 'ASSIGNED', 0], ['CUST-006', 'CLOSED', 1], ['CUST-007', 'BOOKED', 0], ['CUST-008', 'RESOLVED', 0],
     ];
     const ticketPlans: Array<{ order: (typeof orders)[number]; status: TicketStatus; daysAgo: number }> = [];
-    for (const [cid, st, idx] of personaTicketPlan) {
-      const ords = orders.filter((o) => o.customerId === cid);
-      if (ords[idx]) ticketPlans.push({ order: ords[idx], status: st, daysAgo: st === 'CLOSED' || st === 'RESOLVED' ? randInt(20, 200) : randInt(0, 2) });
+    for (let copy = 0; copy < SEED_SCALE; copy++) {
+      for (const [cid, st, idx] of personaTicketPlan) {
+        const ords = orders.filter((o) => o.customerId === cid);
+        if (ords[idx]) ticketPlans.push({ order: ords[idx], status: st, daysAgo: st === 'CLOSED' || st === 'RESOLVED' ? randInt(20, 200) : randInt(0, 2) });
+      }
     }
     const personaIds = new Set(PERSONAS.map((p) => p.customerId));
     const nonPersonaOrders = orders.filter((x) => !personaIds.has(x.customerId));
@@ -489,6 +527,9 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       const priority = safety ? 'P1' : inWarranty ? 'P3' : Number(err.self_fixable) ? 'P4' : 'P2';
       const channel = pick(['VOICE', 'VOICE', 'VIDEO', 'TEXT', 'FORM', 'CALLBACK']);
       const brief = `[${techLang} brief] ${o.brand} ${o.type} (${o.model}) code ${err.code}: ${err.symptom}. Carry ${part?.part_name || 'inspection kit'}.`;
+      const assignedAgent = status === 'ESCALATED'
+        ? (ticketSeq % 2 === 0 ? 'agent.neha' : 'agent.vikram')
+        : (ticketSeq % 4 === 0 ? 'agent.neha' : ticketSeq % 4 === 1 ? 'agent.vikram' : null);
       insTicket.run(
         ticketId, null, cust.id, cust.name, cust.city.city, cust.phone, o.id, o.type, o.brand, o.model, o.serial, String(err.code), String(err.symptom), channel, priority,
         safety ? 'ESCALATE_TO_HUMAN' : 'DISPATCH', safety ? 'SAFETY_TRIGGER_RULE' : 'NON_SELFFIXABLE_FAULT', inWarranty ? 'in_warranty' : 'expired', `W-${brandCode(o.brand)}`,
@@ -497,12 +538,12 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
         openFresh ? offsetIstDate(['BOOKED', 'ASSIGNED'].includes(status) ? randInt(0, 1) : 0) : offsetIstDate(-plan.daysAgo), pick(SLOT_WINDOWS), lang, techLang, brief,
         base, final, provider === 'FIXNEXUS' ? base - fx : 0, part ? String(part.sku) : null, part ? String(part.part_name) : null, String(part?.stock_status || 'IN_STOCK'), Number(part?.stock_qty ?? 5),
         tat, Number(err.est_repair_mins), toIstIso(new Date(createdMs + slack + tat * 3600000)), toIstIso(new Date(createdMs + slack + (tat - 1) * 3600000)), otpFor(ticketId),
-        status, status === 'ESCALATED' ? 'agent.neha' : null, resolvedAt ? 'Replaced faulty part and tested for 15 minutes.' : null, rating, feedback, '[]', resolvedAt, created, resolvedAt || created
+        status, assignedAgent, resolvedAt ? 'Replaced faulty part and tested for 15 minutes.' : null, rating, feedback, '[]', resolvedAt, created, resolvedAt || created
       );
       let prev: string | null = null;
       flow.forEach((st, k) => {
         const ts = toIstIso(new Date(createdMs + k * randInt(20, 180) * 60000));
-        insEvent.run(`EVT-${String(eventSeq++).padStart(6, '0')}`, ticketId, 'STATUS', prev, st, k === 0 ? 'AI' : k === 1 ? 'SYSTEM' : st === 'ESCALATED' ? 'agent.neha' : 'TECHNICIAN', statusNotes[st] || st, 1, ts);
+        insEvent.run(`EVT-${String(eventSeq++).padStart(6, '0')}`, ticketId, 'STATUS', prev, st, k === 0 ? 'AI' : k === 1 ? 'SYSTEM' : st === 'ESCALATED' ? (assignedAgent || 'agent.neha') : 'TECHNICIAN', statusNotes[st] || st, 1, ts);
         prev = st;
       });
       if (rating) insEvent.run(`EVT-${String(eventSeq++).padStart(6, '0')}`, ticketId, 'FEEDBACK', null, null, 'CUSTOMER', `Rated ${rating}/5: ${feedback}`, 1, resolvedAt || created);
@@ -511,7 +552,7 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
     // ------------------------------------------------------------------ callbacks, support requests, handoffs
     const insCb = db.prepare(`INSERT INTO callback_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const cbReasons = ['AI could not identify my model', 'Want to discuss warranty claim', 'Technician did not arrive', 'Need help choosing extended warranty', 'Billing question on my last repair', 'App keeps logging me out', 'Prefer to talk to a person about the AC noise'];
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 70 * SEED_SCALE; i++) {
       const c = pick(customers);
       const st = pick(['REQUESTED', 'REQUESTED', 'SCHEDULED', 'CALLED', 'NO_ANSWER', 'CLOSED'] as const);
       const created = offsetIstIso(-randInt(10, 60 * 24 * 6));
@@ -519,7 +560,7 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
     }
     const insReq = db.prepare(`INSERT INTO support_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const reqTexts = ['Fridge making loud humming noise at night, started last week.', 'Washing machine door not opening after cycle ends.', 'Geyser water is lukewarm even after 30 minutes.', 'TV turns on but no picture, only sound.', 'Router lights blinking orange, no internet since morning.', 'Laptop battery drains in one hour.', 'AC remote not working, tried new batteries.', 'Water purifier leaking from the bottom.'];
-    for (let i = 0; i < 55; i++) {
+    for (let i = 0; i < 55 * SEED_SCALE; i++) {
       const o = pick(orders);
       const c = customers.find((x) => x.id === o.customerId)!;
       const st = pick(['NEW', 'NEW', 'IN_REVIEW', 'CALLBACK_SCHEDULED', 'CONVERTED', 'CLOSED'] as const);
@@ -533,14 +574,23 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
       [33, 'Burning smell from the microwave reported to the AI.', 'URGENT', 'WAITING'],
       [47, 'AI could not read the model sticker after 3 tries.', 'NORMAL', 'ACTIVE'],
       [58, 'Dispute about the repair price.', 'NORMAL', 'RESOLVED'],
+      [81, 'Customer needs a Tamil-speaking technician for a water purifier leak.', 'NORMAL', 'WAITING'],
+      [94, 'Customer reports a mild shock from a washing machine cabinet.', 'URGENT', 'ACTIVE'],
+      [127, 'Warranty invoice photo is unclear; agent is helping with the claim.', 'NORMAL', 'ACTIVE'],
+      [163, 'Customer wants a human to review a repeat repair visit.', 'NORMAL', 'RESOLVED'],
     ];
     handoffSeeds.forEach(([ci, reason, pr, st], i) => {
       const c = customers[ci];
       const created = offsetIstIso(-randInt(3, 90));
       const hid = `HND-${4001 + i}`;
-      insHand.run(hid, c.id, c.name, null, reason, c.lang, pr, st, st === 'WAITING' ? null : 'agent.neha', JSON.stringify([{ speaker: 'USER', text: reason }]), created, created);
+      const hAgent = st === 'WAITING' ? null : (i % 2 === 0 ? 'agent.neha' : 'agent.vikram');
+      insHand.run(hid, c.id, c.name, null, reason, c.lang, pr, st, hAgent, JSON.stringify([{ speaker: 'USER', text: reason }]), created, created);
       insHandMsg.run(`HM-${hid}-1`, hid, 'SYSTEM', 'FixNexus AI', `Transferred from AI assistant: ${reason}`, created);
-      if (st !== 'WAITING') insHandMsg.run(`HM-${hid}-2`, hid, 'AGENT', 'Neha (Support)', 'Hi, I am Neha from FixNexus support. I have your details, let me help.', created);
+      if (st !== 'WAITING') {
+        const agentLabel = hAgent === 'agent.vikram' ? 'Vikram Rao (Support)' : 'Neha (Support)';
+        const agentFirst = hAgent === 'agent.vikram' ? 'Vikram' : 'Neha';
+        insHandMsg.run(`HM-${hid}-2`, hid, 'AGENT', agentLabel, `Hi, I am ${agentFirst} from FixNexus support. I have your details, let me help.`, created);
+      }
     });
 
     // ------------------------------------------------------------------ plans & warranty offers
@@ -549,7 +599,7 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
     insPlan.run('PLAN-CARE-PLUS', 'CARE_PLUS', 'FixNexus Care+', 99, 999, 15, 2, 4, JSON.stringify(['Everything in Free', '2 free technician visits / year', '4-hour priority SLA', 'Family wallet up to 15 devices', '10% off spare parts', 'Priority human callback']));
     insPlan.run('PLAN-CARE-MAX', 'CARE_MAX', 'FixNexus Care Max', 249, 2499, 40, 6, 2, JSON.stringify(['Everything in Care+', '6 free visits incl. AC service', '2-hour emergency SLA', 'Annual maintenance for 2 ACs', 'Dedicated support agent', 'Extended warranty at partner cost']));
     const insOffer = db.prepare(`INSERT INTO warranty_offers VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-    const partners = [['SureShield Protect', 4.5], ['CoverKart Care', 4.2], ['HomeGuard Plus', 4.4]] as const;
+    const partners = [['SureShield Protect', 4.5], ['CoverKart Care', 4.2], ['HomeGuard Plus', 4.4], ['SureShield Protect Plus', 4.6], ['CoverKart Home Complete', 4.3], ['HomeGuard Total Care', 4.5]] as const;
     let offerSeq = 1;
     for (const td of APPLIANCE_TYPES) {
       partners.forEach(([partner, rating], pi) => {
@@ -578,7 +628,7 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
 
     // ------------------------------------------------------------------ purchase orders + audit
     const insPo = db.prepare(`INSERT INTO purchase_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    const lowParts = db.prepare(`SELECT * FROM parts_inventory WHERE stock_status = 'NEEDS_ORDER' LIMIT 25`).all() as Array<Record<string, unknown>>;
+    const lowParts = db.prepare(`SELECT * FROM parts_inventory WHERE stock_status = 'NEEDS_ORDER' LIMIT 50`).all() as Array<Record<string, unknown>>;
     lowParts.forEach((p, i) => insPo.run(`PO-${7001 + i}`, String(p.sku), String(p.part_name), String(p.warehouse_city), randInt(10, 40), String(p.supplier_name), pick(['ORDERED', 'IN_TRANSIT', 'RECEIVED']), 'admin', offsetIstIso(-randInt(60, 60 * 24 * 10))));
     const insAudit = db.prepare(`INSERT INTO audit_logs VALUES (?, NULL, NULL, ?, ?, ?, NULL, NULL, ?)`);
     insAudit.run('AUD-SEED', 'SYSTEM', 'SEED', 'Synthetic FixNexus world generated', now);
@@ -606,6 +656,8 @@ export function seedDatabase(dbPath: string = CONFIG.DB_PATH, options: { exportS
     ticketEvents: count('ticket_events'),
     callbacks: count('callback_requests'),
     supportRequests: count('support_requests'),
+    handoffs: count('handoffs'),
+    purchaseOrders: count('purchase_orders'),
     warrantyOffers: count('warranty_offers'),
     seedMs: Date.now() - t0,
   };

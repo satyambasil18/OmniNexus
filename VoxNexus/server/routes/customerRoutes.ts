@@ -1,3 +1,4 @@
+import { assessInvoice, cancelRegistration, commitRegistration, confirmProduct, identifyFromSticker, identifyFromText } from '../services/deviceRegistration.ts';
 import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -16,7 +17,7 @@ import {
 } from '../services/supportService.ts';
 import { createTicket, getTicket, rateTicket, rescheduleTicket, changeStatus, ticketEvents, slaState } from '../services/ticketService.ts';
 import { checkWarranty, ensureSession, findTechnicians, getAvailableSlots, getSession, quotePrice, updateSession } from '../services/triageEngine.ts';
-import { analyzeInvoice, analyzeSticker } from '../services/visionService.ts';
+import { analyzeInvoiceForensics, analyzeSticker } from '../services/visionService.ts';
 import { h, parse } from './util.ts';
 
 export function customerRoutes(db: DatabaseSync): Router {
@@ -39,8 +40,51 @@ export function customerRoutes(db: DatabaseSync): Router {
   }));
   r.post('/devices/scan-invoice', h(async (req) => {
     const b = parse(z.object({ dataUrl: z.string().min(50) }), req.body);
-    return { ...(await analyzeInvoice(b.dataUrl)) };
+    const out = await analyzeInvoiceForensics(b.dataUrl, '');
+    if (!out.ok) return { ok: false, error: out.error };
+    const x = out.result;
+    const ctx = inferApplianceContext(db, `${x.brand} ${x.appliance_type} ${x.model_number}`, x.brand, x.appliance_type);
+    return {
+      ok: true,
+      result: {
+        brand: ctx.brand || x.brand || '',
+        appliance_type: ctx.applianceType || x.appliance_type || '',
+        model_number: x.model_number || '',
+        serial_number: x.serial_number || '',
+        purchase_date: x.purchase_date || '',
+        price_inr: x.total_inr || x.price_inr || 0,
+        invoice_no: x.invoice_no || '',
+        seller: x.seller || '',
+        seller_gstin: x.seller_gstin || '',
+      },
+      modelUsed: out.modelUsed,
+      latencyMs: out.latencyMs,
+    };
   }));
+  // ---------------------------------------------------------- guided add-device flow (scan -> confirm -> invoice check -> wallet)
+  r.post('/devices/register/identify', h(async (req) => {
+    const b = parse(z.object({ dataUrl: z.string().min(50).optional(), description: z.string().max(300).optional() }), req.body);
+    if (b.dataUrl) {
+      const out = await analyzeSticker(b.dataUrl, b.description);
+      if (!out.ok) return { ok: false, error: out.error, canTypeInstead: true };
+      return { ok: true, ...identifyFromSticker(db, cid(req), out.result, { modelUsed: out.modelUsed, latencyMs: out.latencyMs }) };
+    }
+    if (b.description) return { ok: true, ...identifyFromText(db, cid(req), b.description) };
+    return { ok: false, error: 'Take a photo of the product sticker or describe the product.', canTypeInstead: true };
+  }));
+  r.post('/devices/register/:draftId/confirm', h((req) => {
+    const b = parse(z.object({ brand: z.string().min(1), applianceType: z.string().min(2), modelNumber: z.string().optional(), variant: z.string().optional(), serialNumber: z.string().optional(), confirmed: z.boolean() }), req.body);
+    return { ok: true, ...confirmProduct(db, cid(req), String(req.params.draftId), b) };
+  }));
+  r.post('/devices/register/:draftId/invoice', h(async (req) => {
+    const b = parse(z.object({ dataUrl: z.string().min(50) }), req.body);
+    return assessInvoice(db, cid(req), String(req.params.draftId), b.dataUrl);
+  }));
+  r.post('/devices/register/:draftId/commit', h((req) => {
+    const b = parse(z.object({ confirmed: z.boolean(), path: z.enum(['INVOICE', 'WITHOUT_INVOICE']), acknowledgeReview: z.boolean().optional(), nickname: z.string().max(60).optional(), room: z.string().max(40).optional(), purchaseDate: z.string().optional(), purchasePrice: z.number().optional() }), req.body);
+    return commitRegistration(db, cid(req), String(req.params.draftId), b);
+  }));
+  r.delete('/devices/register/:draftId', h((req) => cancelRegistration(db, cid(req), String(req.params.draftId))));
   r.patch('/profile', h((req) => ({ ok: true, customer: updateProfile(db, cid(req), parse(z.object({ preferred_language: z.string().optional(), address: z.string().optional() }), req.body)) })));
   r.get('/notifications', h((req) => ({ ok: true, notifications: listNotifications(db, cid(req)) })));
   r.post('/notifications/read', h((req) => {
@@ -125,6 +169,26 @@ export function customerRoutes(db: DatabaseSync): Router {
     saveMessage(db, { sessionId: b.sessionId, customerId: cid(req), speaker: 'AI', channel: 'TEXT', language: out.language, text: out.reply });
     return { ok: true, ...out, session: getSession(db, b.sessionId) };
   }));
+
+  r.post('/chat/stream', async (req, res) => {
+    try {
+      const b = parse(z.object({ sessionId: z.string(), text: z.string().min(1).max(2000) }), req.body);
+      const s = ownSession(b.sessionId, cid(req));
+      const lang = String(s.customer_language) === 'Auto' ? detectLanguageFromText(b.text) : String(s.customer_language);
+      saveMessage(db, { sessionId: b.sessionId, customerId: cid(req), speaker: 'USER', channel: 'TEXT', language: lang, text: b.text });
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      const out = await runChatTurn(db, b.sessionId, cid(req), b.text, (ev) => {
+        res.write(`${JSON.stringify(ev)}\n`);
+      });
+      saveMessage(db, { sessionId: b.sessionId, customerId: cid(req), speaker: 'AI', channel: 'TEXT', language: out.language, text: out.reply });
+      res.write(`${JSON.stringify({ type: 'done', ok: true, ...out, session: getSession(db, b.sessionId) })}\n`);
+      res.end();
+    } catch (e) {
+      const err = e as { status?: number; message?: string };
+      res.status(err.status || 400).json({ ok: false, error: err.message || 'Stream failed' });
+    }
+  });
 
   r.post('/messages', h((req) => {
     const b = parse(z.object({ sessionId: z.string(), speaker: z.enum(['USER', 'AI']), text: z.string().min(1), language: z.string().optional() }), req.body);

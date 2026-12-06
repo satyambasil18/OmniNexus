@@ -107,6 +107,100 @@ const EXTRA_TYPES: ApplianceTypeDef[] = [
       { code: 'WATER-SHOCK', symptom: 'Water leaking near the plug or a tingling shock', meaning: 'Water near live parts', partCode: 'WD-THERMO', selfFixable: false, safetyCritical: true, steps: [] },
     ],
   },
+  {
+    typeId: 'APP-46', name: 'Mouse', category: 'Peripherals & Accessories', expectedLifespanYears: 4, avgRepairMins: 20,
+    baseVisitPriceInr: 200, baseServicePriceInr: 300, baseRepairPriceInr: 650, baseInstallPriceInr: 150, appName: 'Peripheral Sync App',
+    parts: [
+      { code: 'MS-SENSOR', name: 'Optical Tracking Sensor PCB', basePrice: 450 },
+      { code: 'MS-SWITCH', name: 'Micro-Switch Left/Right Kit', basePrice: 280 },
+      { code: 'MS-DONGLE', name: '2.4GHz Wireless USB Receiver', basePrice: 390 },
+    ],
+    errorCodes: [
+      { code: 'CURSOR-JUMP', symptom: 'Pointer jumps, freezes or double-clicks on single press', meaning: 'Dust on optical lens or worn micro-switch contact', partCode: 'MS-SWITCH', selfFixable: true, safetyCritical: false, steps: ['Flip the mouse over and blow dust gently out of the optical sensor opening.', 'Use on a non-reflective matte desk pad and replace AA battery or recharge via USB-C.', 'Update receiver firmware in Peripheral Sync App; replace micro-switch if double-clicking persists.'] },
+      { code: 'DONGLE-LOST', symptom: 'Wireless mouse blinking and not connecting to laptop', meaning: 'Bluetooth pairing cleared or 2.4GHz receiver out of sync', partCode: 'MS-DONGLE', selfFixable: true, safetyCritical: false, steps: ['Toggle the power switch off/on and check battery level.', 'Hold the bottom pairing button for 3 seconds until LED blinks rapidly, then re-pair in Bluetooth settings.', 'Try plugging the 2.4GHz USB receiver into another USB port away from USB 3.0 hubs.'] },
+    ],
+  },
+  {
+    typeId: 'APP-47', name: 'Keyboard', category: 'Peripherals & Accessories', expectedLifespanYears: 5, avgRepairMins: 25,
+    baseVisitPriceInr: 250, baseServicePriceInr: 400, baseRepairPriceInr: 850, baseInstallPriceInr: 150, appName: 'Peripheral Sync App',
+    parts: [
+      { code: 'KB-SWITCH', name: 'Mechanical / Scissor Switch & Keycap Kit', basePrice: 520 },
+      { code: 'KB-PCB', name: 'USB-C & Bluetooth Controller Board', basePrice: 950 },
+    ],
+    errorCodes: [
+      { code: 'KEYS-STUCK', symptom: 'Keys repeating, not registering, or stuck after spill', meaning: 'Debris under keycaps or oxidized switch contact', partCode: 'KB-SWITCH', selfFixable: true, safetyCritical: false, steps: ['Unplug or switch off the keyboard immediately.', 'Pull affected keycaps straight up gently and clean with isopropyl alcohol swab.', 'Let dry completely for 2 hours before re-attaching keycaps and testing.'] },
+      { code: 'BT-NO-TYPE', symptom: 'Keyboard pairs over Bluetooth but keystrokes do not appear', meaning: 'Wrong OS layout profile or battery below 5%', partCode: 'KB-PCB', selfFixable: true, safetyCritical: false, steps: ['Charge keyboard for 20 minutes via USB-C.', 'Press Fn+1 (or Bluetooth channel key) for 4 seconds to re-enter pairing mode.', 'Check Windows/Mac mode toggle switch on the back edge.'] },
+    ],
+  },
+  {
+    typeId: 'APP-48', name: 'Monitor', category: 'Personal Computing', expectedLifespanYears: 7, avgRepairMins: 45,
+    baseVisitPriceInr: 400, baseServicePriceInr: 750, baseRepairPriceInr: 2800, baseInstallPriceInr: 400, appName: 'DisplayCalibrate Utility',
+    parts: [
+      { code: 'MON-PANEL', name: 'IPS / VA LCD Display Panel', basePrice: 6800 },
+      { code: 'MON-BOARD', name: 'HDMI / DisplayPort Mainboard', basePrice: 2400 },
+      { code: 'MON-PSU', name: '19V External Power Adapter', basePrice: 1200 },
+    ],
+    errorCodes: [
+      { code: 'NO-SIGNAL-DP', symptom: 'Monitor wakes then shows No HDMI / DisplayPort Signal', meaning: 'Cable handshake failure or wrong input selected', partCode: 'MON-BOARD', selfFixable: true, safetyCritical: false, steps: ['Use the monitor joystick/buttons to manually switch Input Source to HDMI-1 or USB-C.', 'Reseat both ends of the video cable or test another certified HDMI 2.0/DP cable.', 'Power-cycle the monitor by unplugging AC power for 30 seconds.'] },
+      { code: 'FLICKER-60HZ', symptom: 'Screen flickers or shows horizontal lines', meaning: 'Refresh rate mismatch or loose LVDS cable', partCode: 'MON-PANEL', selfFixable: false, safetyCritical: false, steps: [] },
+    ],
+  },
+  {
+    typeId: 'APP-49', name: 'Webcam', category: 'Peripherals & Accessories', expectedLifespanYears: 5, avgRepairMins: 25,
+    baseVisitPriceInr: 250, baseServicePriceInr: 400, baseRepairPriceInr: 900, baseInstallPriceInr: 200, appName: 'CamTune Studio App',
+    parts: [
+      { code: 'WC-LENS', name: '1080p / 4K CMOS Sensor Module', basePrice: 1400 },
+      { code: 'WC-CABLE', name: 'Braided USB-C Data Cable', basePrice: 380 },
+    ],
+    errorCodes: [
+      { code: 'CAM-NOT-FOUND', symptom: 'Black video feed or camera not detected in meetings', meaning: 'Privacy shutter closed or USB bandwidth conflict', partCode: 'WC-CABLE', selfFixable: true, safetyCritical: false, steps: ['Slide open the physical privacy shutter over the lens.', 'Plug directly into a motherboard/laptop USB port instead of an unpowered hub.', 'Allow camera permissions in Windows Privacy Settings and restart the meeting app.'] },
+    ],
+  },
+  {
+    typeId: 'APP-50', name: 'Smart Ring', category: 'Audio & Wearables', expectedLifespanYears: 3, avgRepairMins: 30,
+    baseVisitPriceInr: 300, baseServicePriceInr: 500, baseRepairPriceInr: 1600, baseInstallPriceInr: 150, appName: 'RingPulse Health App',
+    parts: [
+      { code: 'SR-DOCK', name: 'USB-C Ring Charging Dock', basePrice: 1100 },
+      { code: 'SR-PPG', name: 'Optical Heart-Rate Sensor Strip', basePrice: 2200 },
+    ],
+    errorCodes: [
+      { code: 'RING-NO-SYNC', symptom: 'Ring not syncing sleep/HR data to app', meaning: 'Dock contacts dirty or Bluetooth cache stale', partCode: 'SR-DOCK', selfFixable: true, safetyCritical: false, steps: ['Wipe inside of ring and charging dock gold pins with a dry cloth.', 'Place ring on dock for 15 minutes until LED breathes green/white.', 'Open RingPulse Health App with Bluetooth enabled and pull down to sync.'] },
+    ],
+  },
+  {
+    typeId: 'APP-51', name: 'VR Headset', category: 'Home Entertainment', expectedLifespanYears: 5, avgRepairMins: 50,
+    baseVisitPriceInr: 450, baseServicePriceInr: 850, baseRepairPriceInr: 2900, baseInstallPriceInr: 400, appName: 'SpatialVR Companion',
+    parts: [
+      { code: 'VR-LENS', name: 'Pancake Optical Lens Assembly', basePrice: 3400 },
+      { code: 'VR-STRAP', name: 'Battery Head Strap & Cushion', basePrice: 1900 },
+    ],
+    errorCodes: [
+      { code: 'TRACKING-LOST', symptom: 'Headset shows Tracking Lost or guardian boundary resets', meaning: 'Smudged external tracking cameras or dim room lighting', partCode: 'VR-LENS', selfFixable: true, safetyCritical: false, steps: ['Wipe the four outer tracking camera windows gently with a microfibre cloth.', 'Ensure even indoor lighting without direct mirrors or harsh sunlight.', 'Clear Guardian history in Settings -> Boundary and redraw the play space.'] },
+    ],
+  },
+  {
+    typeId: 'APP-52', name: 'Espresso Machine', category: 'Kitchen', expectedLifespanYears: 7, avgRepairMins: 55,
+    baseVisitPriceInr: 450, baseServicePriceInr: 850, baseRepairPriceInr: 2200, baseInstallPriceInr: 500, appName: 'BaristaCare App',
+    parts: [
+      { code: 'ESP-PUMP', name: '15-Bar Solenoid Vibration Pump', basePrice: 1850 },
+      { code: 'ESP-HEATER', name: 'Thermoblock Heating Element', basePrice: 2400 },
+      { code: 'ESP-GASKET', name: 'Silicone Group-Head Seal Ring', basePrice: 320 },
+    ],
+    errorCodes: [
+      { code: 'NO-PRESSURE-E04', symptom: 'Coffee drips slowly or steam wand sputters with E04', meaning: 'Scale buildup in thermoblock or air-locked pump', partCode: 'ESP-PUMP', selfFixable: true, safetyCritical: false, steps: ['Fill water tank and run a full hot-water purge through the steam wand to prime the pump.', 'Run the descaling cycle with food-safe citric descaler as per manual.', 'If pressure gauge remains at zero, book pump inspection.'] },
+    ],
+  },
+  {
+    typeId: 'APP-53', name: 'Smart Humidifier', category: 'Home Comfort', expectedLifespanYears: 5, avgRepairMins: 35,
+    baseVisitPriceInr: 300, baseServicePriceInr: 550, baseRepairPriceInr: 1200, baseInstallPriceInr: 250, appName: 'AirMist Home App',
+    parts: [
+      { code: 'HUM-DISC', name: 'Ultrasonic Ceramic Mist Transducer', basePrice: 550 },
+      { code: 'HUM-FLOAT', name: 'Magnetic Water Level Float Sensor', basePrice: 340 },
+    ],
+    errorCodes: [
+      { code: 'MIST-EMPTY-ERR', symptom: 'Red low-water light stays on even with full tank', meaning: 'Stuck magnetic float or scale on ultrasonic disc', partCode: 'HUM-DISC', selfFixable: true, safetyCritical: false, steps: ['Unplug the humidifier and empty the base reservoir.', 'Gently clean the ceramic mist disc and float ring with white vinegar and a soft brush.', 'Refill with filtered water and power back on.'] },
+    ],
+  },
 ];
 
 export const APPLIANCE_TYPES: ApplianceTypeDef[] = [...BASE_TYPES, ...EXTRA_TYPES];
@@ -123,6 +217,8 @@ export const TYPE_ICONS: Record<string, string> = {
   'Vacuum Cleaner': 'Wind', Iron: 'Shirt', 'Electric Kettle': 'Coffee', Toaster: 'Sandwich', Chimney: 'Factory', 'Air Purifier': 'Leaf',
   'CCTV Camera': 'Cctv', 'Gaming Console': 'Gamepad2', Projector: 'Projector', 'Smart Door Lock': 'LockKeyhole',
   'Hair Dryer & Trimmer': 'Scissors', 'Water Dispenser': 'Droplets',
+  Mouse: 'Mouse', Keyboard: 'Keyboard', Monitor: 'Monitor', Webcam: 'Camera',
+  'Smart Ring': 'CircleDot', 'VR Headset': 'Glasses', 'Espresso Machine': 'Coffee', 'Smart Humidifier': 'Droplets',
 };
 
 const G: Record<string, string[]> = {
@@ -134,6 +230,7 @@ const G: Record<string, string[]> = {
   MOB: ['Mobile Phone', 'Tablet'], PHONE: ['Mobile Phone'], LAP: ['Laptop', 'Desktop'], PRN: ['Printer'], NET: ['Wi-Fi Router'], PB: ['Power Bank'],
   INV: ['Inverter', 'UPS'], VAC: ['Vacuum Cleaner', 'Robot Vacuum'], AIRP: ['Air Purifier'], CAM: ['CCTV Camera'], GAME: ['Gaming Console'],
   PROJ: ['Projector'], LOCK: ['Smart Door Lock'], PC: ['Hair Dryer & Trimmer'], DISP: ['Water Dispenser'],
+  PERIPH: ['Mouse', 'Keyboard', 'Webcam'], MON: ['Monitor'], RING: ['Smart Ring'], VR: ['VR Headset'], ESP: ['Espresso Machine'], HUM: ['Smart Humidifier'],
 };
 
 /** Additional catalogued brands: name | price multiplier | origin | type groups. */
@@ -143,12 +240,19 @@ Hisense|0.95|China|TV,REF,BAR
 Vu|0.9|India|TV,BAR
 Thomson|0.85|France|TV,WM,COOL
 Toshiba|1.05|Japan|TV,WM,MW
-Sharp|1.05|Japan|TV,AIRP,MW
-Acer|1.05|Taiwan|LAP,TV,PROJ
-Asus|1.1|Taiwan|LAP,PHONE,NET
-MSI|1.15|Taiwan|LAP
-Microsoft|1.3|USA|LAP,GAME
+Sharp|1.05|Japan|TV,AIRP,MW,HUM
+Acer|1.05|Taiwan|LAP,TV,PROJ,MON,PERIPH
+Asus|1.1|Taiwan|LAP,PHONE,NET,MON,PERIPH
+MSI|1.15|Taiwan|LAP,MON,PERIPH
+Microsoft|1.3|USA|LAP,GAME,PERIPH
 Nintendo|1.2|Japan|GAME
+Logitech|1.15|Switzerland|PERIPH,AUD
+Razer|1.25|USA|PERIPH,AUD,LAP
+Keychron|1.15|China|PERIPH
+Jabra|1.2|Denmark|AUD,PERIPH
+Meta|1.3|USA|VR
+DeLonghi|1.25|Italy|ESP
+Ultrahuman|1.2|India|RING
 Blue Star|1.05|India|AC,RO,DISP
 Lloyd|0.95|India|AC,TV,WM
 Carrier|1.1|USA|AC
@@ -206,8 +310,8 @@ JBL|1.05|USA|AUD,BAR,SPK
 Bose|1.4|USA|AUD,BAR,SPK
 Sennheiser|1.3|Germany|AUD,BAR
 Marshall|1.3|UK|AUD
-Zebronics|0.8|India|AUD,BAR,PROJ
-Portronics|0.8|India|AUD,PB
+Zebronics|0.8|India|AUD,BAR,PROJ,PERIPH,MON
+Portronics|0.8|India|AUD,PB,PERIPH
 Mivi|0.8|India|AUD,BAR
 Boult|0.8|India|AUD,WEAR
 Amazfit|0.95|China|WEAR

@@ -1,13 +1,13 @@
 import {
-  Activity, AirVent, BatteryCharging, BatteryFull, Blend, Bot, Cctv, Coffee, CookingPot, Droplets, Factory, Fan, Flame, Gamepad2, GlassWater, Headphones,
-  Heater, Laptop, Leaf, Lightbulb, LockKeyhole, Microwave, Monitor, Package, Printer, Projector, Refrigerator, Router, Sandwich, Scissors, Shirt,
+  Activity, AirVent, BatteryCharging, BatteryFull, Blend, Bot, Camera, Cctv, CircleDot, Coffee, CookingPot, Droplets, Factory, Fan, Flame, Gamepad2, Glasses, GlassWater, Headphones,
+  Heater, Keyboard, Laptop, Leaf, Lightbulb, LockKeyhole, Microwave, Monitor, Mouse, Package, Printer, Projector, Refrigerator, Router, Sandwich, Scissors, Shirt,
   Smartphone, Speaker, Tablet, Tv, UtensilsCrossed, WashingMachine, Watch, Wind, Zap, type LucideIcon,
 } from 'lucide-react';
 
 /** Appliance icons by lucide name (names come from the appliance_types table). Kept explicit so the bundle stays small. */
 const MAP: Record<string, LucideIcon> = {
-  Activity, AirVent, BatteryCharging, BatteryFull, Blend, Bot, Cctv, Coffee, CookingPot, Droplets, Factory, Fan, Flame, Gamepad2, GlassWater, Headphones,
-  Heater, Laptop, Leaf, Lightbulb, LockKeyhole, Microwave, Monitor, Package, Printer, Projector, Refrigerator, Router, Sandwich, Scissors, Shirt,
+  Activity, AirVent, BatteryCharging, BatteryFull, Blend, Bot, Camera, Cctv, CircleDot, Coffee, CookingPot, Droplets, Factory, Fan, Flame, Gamepad2, Glasses, GlassWater, Headphones,
+  Heater, Keyboard, Laptop, Leaf, Lightbulb, LockKeyhole, Microwave, Monitor, Mouse, Package, Printer, Projector, Refrigerator, Router, Sandwich, Scissors, Shirt,
   Smartphone, Speaker, Tablet, Tv, UtensilsCrossed, WashingMachine, Watch, Wind, Zap,
 };
 
@@ -32,5 +32,6 @@ export const CATEGORY_TINT: Record<string, string> = {
   'Power & Backup': 'from-yellow-400/25 to-amber-500/10 text-yellow-700',
   'Smart Home': 'from-fuchsia-400/25 to-purple-500/10 text-fuchsia-700',
   'Personal Care': 'from-rose-400/25 to-pink-500/10 text-rose-700',
+  'Peripherals & Accessories': 'from-sky-400/25 to-indigo-500/10 text-sky-700',
 };
 export const tintFor = (category?: string) => CATEGORY_TINT[category || ''] || 'from-slate-400/20 to-slate-500/10 text-slate-700';

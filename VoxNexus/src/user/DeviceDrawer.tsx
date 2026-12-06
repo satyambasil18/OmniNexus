@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { BookOpenCheck, CircleCheck, FileText, Mic, ReceiptText, ScanLine, ShieldCheck, ShieldPlus, Sparkles, Star, TriangleAlert, Upload, Wrench } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { api, fileToDataUrl, shrinkImage } from '../lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { api, scanInvoiceFile } from '../lib/api';
 import { fmtDate, inr, timeAgo } from '../lib/format';
 import { useData } from '../lib/hooks';
 import { navigate } from '../lib/router';
@@ -15,6 +15,28 @@ export default function DeviceDrawer({ orderId, onClose, onChanged }: { orderId:
   const { data, loading, reload } = useData(() => (orderId ? api.get<Row>(`/me/devices/${orderId}`) : Promise.resolve(null)), [orderId]);
   const [buying, setBuying] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
+  const invRef = useRef<HTMLInputElement>(null);
+  const [invBusy, setInvBusy] = useState(false);
+  const [scannedInv, setScannedInv] = useState<Row | null>(null);
+  useEffect(() => { setScannedInv(null); }, [orderId]);
+  const verifyInvoice = async (file?: File) => {
+    if (!file) return;
+    setInvBusy(true);
+    try {
+      const res = await scanInvoiceFile(file);
+      if (!res.ok || !res.result) {
+        toast('warning', 'Invoice unclear', res.error || 'Try a clearer photo of the tax invoice.');
+      } else {
+        setScannedInv(res.result as Row);
+        toast('success', 'Invoice scanned', `${res.result.brand || d?.brand || ''} ${res.result.invoice_no ? `· #${res.result.invoice_no}` : ''}`.trim());
+      }
+    } catch (e) {
+      toastError(e, 'Could not scan invoice');
+    } finally {
+      setInvBusy(false);
+      if (invRef.current) invRef.current.value = '';
+    }
+  };
   const d = data?.device as Row | undefined;
   const h = d?.health as Row | undefined;
   const w = data?.warranty as Row | undefined;
@@ -50,15 +72,41 @@ export default function DeviceDrawer({ orderId, onClose, onChanged }: { orderId:
           </div>
 
           <div className="grid gap-2 sm:grid-cols-3">
-            <button className="btn-primary" onClick={() => navigate('assistant', '', { order: String(d.order_id), mode: 'voice', start: '1' })}><Mic className="h-4 w-4" /> Fix with voice</button>
+            <button className="btn-primary" onClick={() => navigate('assistant', '', { order: String(d.order_id), mode: 'voice' })}><Mic className="h-4 w-4" /> Fix with voice</button>
             <button className="btn-ghost" onClick={() => navigate('assistant', '', { order: String(d.order_id), mode: 'text' })}><Sparkles className="h-4 w-4" /> Chat about it</button>
             <button className="btn-ghost" onClick={() => navigate('help', '', { brand: String(d.brand), type: String(d.appliance_type) })}><BookOpenCheck className="h-4 w-4" /> Manual Q&A</button>
           </div>
 
           <section className="card-sub p-4">
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><ShieldCheck className="h-4 w-4 text-emerald-700" /> Warranty</div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-light-on-surface"><ShieldCheck className="h-4 w-4 text-light-success" /> Warranty</div>
+              {((data?.registration as Row | null)?.warrantyBasis !== 'VERIFIED_INVOICE') && (
+                <>
+                  <input ref={invRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void verifyInvoice(f); }} />
+                  <button type="button" className="btn-ghost btn-sm" disabled={invBusy} onClick={() => invRef.current?.click()}>
+                    {invBusy ? <Spinner className="h-3.5 w-3.5" /> : <Upload className="h-3.5 w-3.5" />} Verify with invoice
+                  </button>
+                </>
+              )}
+            </div>
             <WarrantyBar d={d} />
-            <p className="mt-2 text-xs text-slate-600">{w?.reason}</p>
+            {Boolean((data?.registration as Row | null)) && (
+              <div className="mt-2"><Badge tone={(data?.registration as Row).warrantyBasis === 'VERIFIED_INVOICE' ? 'emerald' : (data?.registration as Row).warrantyBasis === 'PROVISIONAL' ? 'amber' : 'slate'}>
+                {(data?.registration as Row).warrantyBasis === 'VERIFIED_INVOICE' ? 'Invoice verified' : (data?.registration as Row).warrantyBasis === 'PROVISIONAL' ? 'Invoice under review' : 'Warranty not verified'}
+              </Badge></div>
+            )}
+            <p className="mt-2 text-xs text-light-on-surface-variant">{w?.reason}</p>
+            {scannedInv && (
+              <div className="mt-3 rounded-[10px] border border-light-success/30 bg-light-success-container/50 p-3 text-xs text-light-on-success-container">
+                <div className="font-semibold">Invoice read by Gemini Vision</div>
+                <div className="mt-1">
+                  {String(scannedInv.brand || d.brand)} {String(scannedInv.model_number || d.model_number || '')}
+                  {scannedInv.invoice_no ? ` · Invoice #${String(scannedInv.invoice_no)}` : ''}
+                  {scannedInv.purchase_date ? ` · Purchased ${fmtDate(scannedInv.purchase_date)}` : ''}
+                  {scannedInv.seller ? ` · ${String(scannedInv.seller)}` : ''}
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="card-sub p-4">
@@ -153,65 +201,4 @@ export default function DeviceDrawer({ orderId, onClose, onChanged }: { orderId:
   );
 }
 
-export function AddDeviceModal({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => void }) {
-  const meta = useApp((s) => s.meta);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [f, setF] = useState({ brand: '', applianceType: '', modelNumber: '', serialNumber: '', purchaseDate: '', purchasePrice: '', nickname: '', room: 'Living room' });
-  const [busy, setBusy] = useState<'scan' | 'save' | null>(null);
-  const scan = async (file?: File) => {
-    if (!file) return;
-    setBusy('scan');
-    try {
-      let url = await fileToDataUrl(file);
-      if (file.type.startsWith('image/')) url = await shrinkImage(url, 1600);
-      const out = await api.post<{ result: Row }>('/me/devices/scan-invoice', { dataUrl: url });
-      const r = out.result;
-      setF((x) => ({ ...x, brand: r.brand || x.brand, applianceType: meta?.applianceTypes.find((t) => t.name.toLowerCase().includes(String(r.appliance_type || '').toLowerCase().split(' ')[0]))?.name || x.applianceType, modelNumber: r.model_number || x.modelNumber, serialNumber: r.serial_number || x.serialNumber, purchaseDate: r.purchase_date || x.purchaseDate, purchasePrice: String(r.price_inr || r.purchase_price_inr || x.purchasePrice) }));
-      toast('success', 'Invoice read', 'Check the details below, then save.');
-    } catch (e) {
-      toastError(e, 'Invoice scan');
-    } finally {
-      setBusy(null);
-    }
-  };
-  const save = async () => {
-    setBusy('save');
-    try {
-      await api.post('/me/devices', { ...f, purchasePrice: f.purchasePrice ? Number(f.purchasePrice) : undefined, source: 'SELF_ADDED' });
-      toast('success', 'Device added', 'Warranty and health tracking are on.');
-      setF({ brand: '', applianceType: '', modelNumber: '', serialNumber: '', purchaseDate: '', purchasePrice: '', nickname: '', room: 'Living room' });
-      onAdded();
-    } catch (e) {
-      toastError(e, 'Could not add device');
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <Modal open={open} onClose={onClose} title="Add a device" subtitle="Scan the invoice or fill it in. Warranty end date is worked out from the brand policy." icon={<ReceiptText className="h-5 w-5" />} width="max-w-2xl">
-      <button onClick={() => fileRef.current?.click()} disabled={busy === 'scan'} className="mb-4 flex w-full items-center gap-3 rounded-2xl border border-dashed border-cyan-400/30 bg-cyan-400/[0.05] p-4 text-left hover:bg-cyan-400/10">
-        <div className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-400/15 text-cyan-700">{busy === 'scan' ? <Spinner /> : <ScanLine className="h-5 w-5" />}</div>
-        <div><div className="text-sm font-semibold text-slate-900">Scan invoice with Gemini</div><div className="text-xs text-slate-600">Photo or PDF. Brand, model, serial, date and price are filled for you.</div></div>
-        <Upload className="ml-auto h-4 w-4 text-slate-600" />
-      </button>
-      <input ref={fileRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden" onChange={(e) => scan(e.target.files?.[0])} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Brand"><input className="input" list="brands" value={f.brand} onChange={(e) => setF({ ...f, brand: e.target.value })} placeholder="e.g. Daikin" /></Field>
-        <datalist id="brands">{meta?.brands.map((b) => <option key={b.name} value={b.name} />)}</datalist>
-        <Field label="Device type">
-          <select className="input" value={f.applianceType} onChange={(e) => setF({ ...f, applianceType: e.target.value })}>
-            <option value="">Choose…</option>
-            {Array.from(new Set(meta?.applianceTypes.map((t) => t.category))).map((c) => <optgroup key={c} label={c}>{meta?.applianceTypes.filter((t) => t.category === c).map((t) => <option key={t.name}>{t.name}</option>)}</optgroup>)}
-          </select>
-        </Field>
-        <Field label="Model number"><input className="input" value={f.modelNumber} onChange={(e) => setF({ ...f, modelNumber: e.target.value })} /></Field>
-        <Field label="Serial number"><input className="input" value={f.serialNumber} onChange={(e) => setF({ ...f, serialNumber: e.target.value })} /></Field>
-        <Field label="Purchase date"><input className="input" type="date" value={f.purchaseDate} onChange={(e) => setF({ ...f, purchaseDate: e.target.value })} /></Field>
-        <Field label="Price paid (₹)"><input className="input" inputMode="numeric" value={f.purchasePrice} onChange={(e) => setF({ ...f, purchasePrice: e.target.value.replace(/[^0-9]/g, '') })} /></Field>
-        <Field label="Nickname"><input className="input" value={f.nickname} onChange={(e) => setF({ ...f, nickname: e.target.value })} placeholder="Kitchen fridge" /></Field>
-        <Field label="Room"><input className="input" value={f.room} onChange={(e) => setF({ ...f, room: e.target.value })} /></Field>
-      </div>
-      <div className="mt-5 flex justify-end gap-2"><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!f.brand || !f.applianceType || Boolean(busy)} onClick={save}>{busy === 'save' ? <Spinner /> : <motion.span><CircleCheck className="h-4 w-4" /></motion.span>} Save device</button></div>
-    </Modal>
-  );
-}
+export { AddDeviceModal } from './AddDeviceWizard';

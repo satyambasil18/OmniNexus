@@ -2,60 +2,77 @@
 @tailwind components;
 @tailwind utilities;
 
-/* FixNexus "fresh home" theme: soft off-white canvas, teal (trust, service) as the primary,
-   indigo for AI moments and a warm coral accent. Text is slate-900/600 for strong contrast. */
+/* FixNexus AI Design System (Stitch): Porcelain canvas (#F8FAFC), Cobalt primary (#0B57D0),
+   Electric Violet AI (#6D28D9), Warm Coral-Orange attention (#C2410C), Safety Red (#BF0715),
+   and Signature Midnight-Slate AI Journey Stage (#0F172A). */
 @layer base {
   html, body, #root { height: 100%; }
-  body { @apply bg-[#F5F8FB] text-slate-900 antialiased font-sans; }
-  ::selection { background: rgba(13, 148, 136, 0.18); }
+  body { @apply bg-light-surface text-light-on-surface antialiased font-body; }
+  ::selection { background: rgba(11, 87, 208, 0.16); }
   * { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
-  h1, h2, h3, .font-display { font-family: 'Space Grotesk', Inter, system-ui, sans-serif; letter-spacing: -0.01em; }
-  :focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; border-radius: 8px; }
-  select.input option { color: #0f172a; background: #fff; }
-  /* Grid/flex children may shrink below their content (stops scrolling chip rows from widening the page on phones). */
+  h1, h2, h3, .font-display { font-family: 'Space Grotesk', Inter, system-ui, sans-serif; letter-spacing: -0.015em; }
+  :focus-visible { outline: 2px solid #0B57D0; outline-offset: 2px; border-radius: 8px; }
+  select.input option { color: #0F172A; background: #FFFFFF; }
   .grid > * { min-width: 0; }
-  html, body { overflow-x: hidden; }
+  html, body { overflow-x: clip; }
 }
 
 @layer components {
-  .card { @apply rounded-2xl border border-slate-200/80 bg-white shadow-card; }
-  .card-hover { @apply transition duration-200 hover:-translate-y-px hover:border-teal-300 hover:shadow-glow; }
-  .card-sub { @apply rounded-xl border border-slate-200 bg-slate-50/70; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-primary { @apply btn bg-gradient-to-r from-teal-600 to-cyan-600 text-white shadow-[0_8px_24px_-10px_rgba(13,148,136,.65)] hover:brightness-105; }
-  .btn-ghost { @apply btn border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50; }
-  .btn-danger { @apply btn bg-rose-600 text-white hover:bg-rose-500; }
-  .btn-success { @apply btn bg-emerald-600 text-white hover:bg-emerald-500; }
-  .btn-sm { @apply px-3 py-1.5 text-xs rounded-lg; }
-  .input { @apply w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20; }
-  .label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500; }
-  .chip { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold; }
-  .kbd { @apply rounded-md border border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700; }
-  .section-title { @apply font-display text-lg font-semibold text-slate-900; }
-  .muted { @apply text-slate-500; }
-  .skeleton { @apply animate-shimmer rounded-lg bg-[linear-gradient(90deg,#eef2f6,#e2e8f0,#eef2f6)] bg-[length:800px_100%]; }
+  .card { @apply rounded-xl border border-light-outline-variant bg-light-surface-container-lowest shadow-card; }
+  .card-hover { @apply transition duration-150 hover:-translate-y-px hover:border-light-primary/60 hover:shadow-glow; }
+  .card-sub { @apply rounded-lg border border-light-outline-variant bg-light-surface-container-low; }
+  .btn { @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] px-4 py-2.5 text-sm font-semibold transition duration-150 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-light-primary text-light-on-primary shadow-sm hover:bg-light-primary-container; }
+  .btn-secondary { @apply btn bg-light-secondary text-light-on-secondary shadow-sm hover:bg-light-secondary-container; }
+  .btn-ghost { @apply btn border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low; }
+  .btn-danger { @apply btn bg-light-error text-light-on-error hover:bg-rose-700; }
+  .btn-success { @apply btn bg-light-success text-light-on-success hover:bg-emerald-800; }
+  .btn-sm { @apply min-h-[36px] px-3 py-1.5 text-xs rounded-[8px]; }
+  .input { @apply w-full rounded-[10px] border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-2.5 text-sm text-light-on-surface placeholder:text-slate-500 focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-light-primary/20; }
+  .label { @apply mb-1.5 block text-xs font-semibold tracking-wide text-light-on-surface-variant; }
+  .chip { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition; }
+  .kbd { @apply rounded-md border border-light-outline-variant bg-light-surface-container-low px-1.5 py-0.5 font-mono text-[11px] text-light-on-surface-variant; }
+  .section-title { @apply font-display text-lg font-semibold text-light-on-surface; }
+  .muted { @apply text-light-on-surface-variant; }
+  .stage { @apply rounded-[18px] border border-stage-navy-border bg-stage-navy text-stage-on-navy shadow-md; }
+  .stage-ctx { @apply bg-stage-navy text-stage-on-navy; }
+  .mono-id { @apply font-mono tabular-nums; }
+  .chat-scroll { scroll-behavior: smooth; overscroll-behavior: contain; }
+  .skeleton { @apply animate-shimmer rounded-lg bg-[linear-gradient(90deg,#f1f5f9,#e2e8f0,#f1f5f9)] bg-[length:800px_100%]; }
   /* Markdown answers from Gemini (copilot + assistant) */
-  .md { @apply text-[13px] leading-relaxed text-slate-800; }
+  .md { @apply text-[13px] leading-relaxed text-light-on-surface; }
   .md p { @apply my-1.5; }
   .md ul { @apply my-1.5 list-disc space-y-0.5 pl-5; }
   .md ol { @apply my-1.5 list-decimal space-y-0.5 pl-5; }
-  .md h3, .md h4 { @apply mb-1 mt-2 font-display text-sm font-semibold text-slate-900; }
-  .md code { @apply rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-teal-800; }
-  .md strong { @apply font-semibold text-slate-900; }
-  .md .tbl { @apply my-2 overflow-x-auto rounded-lg border border-slate-200; }
+  .md h3, .md h4 { @apply mb-1 mt-2 font-display text-sm font-semibold text-light-on-surface; }
+  .md code { @apply rounded bg-light-surface-container-low px-1 py-0.5 font-mono text-[11px] text-light-primary; }
+  .md strong { @apply font-semibold text-light-on-surface; }
+  .md .tbl { @apply my-2 overflow-x-auto rounded-lg border border-light-outline-variant; }
   .md table { @apply w-full border-collapse text-left text-[12px]; }
-  .md th { @apply whitespace-nowrap border-b border-slate-200 bg-teal-50 px-2.5 py-1.5 font-semibold text-teal-900; }
-  .md td { @apply whitespace-nowrap border-b border-slate-100 px-2.5 py-1.5 text-slate-700; }
-  .md tr:nth-child(even) td { @apply bg-slate-50/70; }
+  .md th { @apply whitespace-nowrap border-b border-light-outline-variant bg-teal-soft px-2.5 py-1.5 font-semibold text-light-on-surface; }
+  .md td { @apply whitespace-nowrap border-b border-slate-100 px-2.5 py-1.5 text-light-on-surface-variant; }
+  .md tr:nth-child(even) td { @apply bg-light-surface-container-low/60; }
+}
+
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.07) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.stage-grid {
+  background-image: linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+                    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
 .aurora { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
-  background:
-    radial-gradient(900px 520px at 8% -8%, rgba(45,212,191,.20), transparent 60%),
-    radial-gradient(800px 520px at 100% 0%, rgba(129,140,248,.16), transparent 60%),
-    radial-gradient(700px 480px at 60% 110%, rgba(251,146,60,.12), transparent 60%); }
+  background-image:
+    radial-gradient(900px 520px at 8% -8%, rgba(232,240,254,.65), transparent 60%),
+    radial-gradient(800px 520px at 100% 0%, rgba(243,232,255,.55), transparent 60%),
+    radial-gradient(700px 480px at 60% 110%, rgba(255,247,237,.45), transparent 60%); }
 .grid-fade { position: fixed; inset: 0; pointer-events: none; z-index: 0;
-  background-image: radial-gradient(rgba(15,23,42,.06) 1px, transparent 1px);
-  background-size: 22px 22px; mask-image: radial-gradient(ellipse at 50% 0%, black 25%, transparent 70%); }
-.text-gradient { background: linear-gradient(90deg, #0d9488, #4f46e5 60%, #f97360); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  background-image: radial-gradient(rgba(15,23,42,.07) 1px, transparent 1px);
+  background-size: 20px 20px; }
+.text-gradient { background: linear-gradient(90deg, #0B57D0, #6D28D9 60%, #EA580C); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.google-ring, .g-ring { background: conic-gradient(#4285F4 0deg 90deg, #EA4335 90deg 180deg, #FBBC05 180deg 270deg, #34A853 270deg 360deg); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

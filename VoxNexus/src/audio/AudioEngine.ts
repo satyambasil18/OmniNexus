@@ -147,6 +147,11 @@ export class AudioEngine {
     src.start();
   }
 
+  /** Mute or unmute the microphone without ending the session. */
+  setMuted(muted: boolean): void {
+    this.micStream?.getAudioTracks().forEach((t) => { t.enabled = !muted; });
+  }
+
   setNoise(enabled: boolean, level = 0.45): void {
     this.noiseEnabled = enabled;
     this.noiseLevel = Math.max(0, Math.min(1, level));

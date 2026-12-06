@@ -1,23 +1,41 @@
 import { FunctionCallingConfigMode, GoogleGenAI, ThinkingLevel } from '@google/genai';
-import { CONFIG, hasGeminiKey } from '../config.ts';
+import { CONFIG, hasGeminiKey, hasVertexAi } from '../config.ts';
 
 /**
  * Shared Gemini helpers with a model fallback chain and hard timeouts, so a slow or
  * unavailable model degrades to the next one (and finally to deterministic code) instead of hanging.
  */
+const VERTEX_KEY = '__vertexai__';
 const clients = new Map<string, GoogleGenAI>();
 const cooldownUntil = new Map<string, number>();
 
-/** Main key first, then any backup keys (each AI Studio project has its own free-tier quota). */
+/** Vertex AI sentinel when enabled, otherwise main key first then backup keys. */
 export function apiKeys(): string[] {
+  if (hasVertexAi()) return [VERTEX_KEY];
   if (!hasGeminiKey()) return [];
   return Array.from(new Set([CONFIG.GEMINI_API_KEY, ...CONFIG.GEMINI_FALLBACK_API_KEYS.split(',').map((s) => s.trim())].filter((k) => k && k !== 'your_gemini_api_key_here')));
 }
 
-export function clientFor(key: string): GoogleGenAI {
-  let c = clients.get(key);
-  if (!c) clients.set(key, (c = new GoogleGenAI({ apiKey: key })));
+function getOrCreateClient(cacheKey: string, key: string, location: string): GoogleGenAI {
+  let c = clients.get(cacheKey);
+  if (!c) {
+    c =
+      key === VERTEX_KEY
+        ? new GoogleGenAI({ vertexai: true, project: CONFIG.GOOGLE_CLOUD_PROJECT, location })
+        : new GoogleGenAI({ apiKey: key });
+    clients.set(cacheKey, c);
+  }
   return c;
+}
+
+export function clientFor(key: string): GoogleGenAI {
+  return getOrCreateClient(key, key, CONFIG.GOOGLE_CLOUD_LOCATION);
+}
+
+/** Live API client (Vertex AI Live models are hosted on regional endpoints such as us-central1). */
+export function liveClientFor(key: string): GoogleGenAI {
+  const loc = CONFIG.GOOGLE_CLOUD_LIVE_LOCATION;
+  return getOrCreateClient(`${key}|live|${loc}`, key, loc);
 }
 
 function allModels(): string[] {
@@ -57,6 +75,14 @@ export function textModels(): string[] {
   if (!key) return all;
   const ok = all.filter((m) => ready(key, m));
   return ok.length ? ok : [all.sort((a, b) => (cooldownUntil.get(`${key}|${a}`) ?? 0) - (cooldownUntil.get(`${key}|${b}`) ?? 0))[0]];
+}
+
+/** Every (key, model) pair that is not cooling down, main key first. Used by multi-turn chats. */
+export function modelCandidates(): Array<{ key: string; model: string; ai: GoogleGenAI }> {
+  const out: Array<{ key: string; model: string; ai: GoogleGenAI }> = [];
+  for (const key of apiKeys()) for (const model of allModels()) if (ready(key, model)) out.push({ key, model, ai: clientFor(key) });
+  if (!out.length && apiKeys().length) out.push({ key: apiKeys()[0], model: allModels()[0], ai: clientFor(apiKeys()[0]) });
+  return out;
 }
 
 /** Run one Gemini request, moving across models and then across backup keys on quota/overload errors. */
@@ -102,7 +128,13 @@ export interface GenResult<T> {
   latencyMs: number;
 }
 
-/** Structured JSON generation with schema, trying each model in turn. */
+/** Model/key pairs to try for a one-shot request, honouring an optional model allow-list. */
+function oneShotCandidates(models?: string[]) {
+  const all = modelCandidates();
+  return models?.length ? all.filter((c) => models.includes(c.model)).concat(all.filter((c) => !models.includes(c.model))) : all;
+}
+
+/** Structured JSON generation with schema, trying each model and backup key within one time budget. */
 export async function generateJson<T>(opts: {
   prompt: string | Array<Record<string, unknown>>;
   schema: Record<string, unknown>;
@@ -112,10 +144,13 @@ export async function generateJson<T>(opts: {
   models?: string[];
 }): Promise<GenResult<T>> {
   const t0 = performance.now();
-  const ai = gemini();
-  if (!ai) return { ok: false, error: 'GEMINI_API_KEY not configured', latencyMs: 0 };
+  if (!gemini()) return { ok: false, error: 'GEMINI_API_KEY not configured', latencyMs: 0 };
+  const per = opts.timeoutMs ?? 9000;
+  const budget = Math.min(25000, per * 2.5);
   let lastErr = '';
-  for (const model of opts.models ?? textModels()) {
+  for (const { model, key, ai } of oneShotCandidates(opts.models)) {
+    const left = budget - (performance.now() - t0);
+    if (left < 1500) break;
     try {
       const resp = await withTimeout(
         ai.models.generateContent({
@@ -129,13 +164,13 @@ export async function generateJson<T>(opts: {
             ...(opts.system ? { systemInstruction: opts.system } : {}),
           },
         }),
-        opts.timeoutMs ?? 9000
+        Math.min(per, left)
       );
       const data = JSON.parse((resp.text || '').trim()) as T;
       return { ok: true, data, model, latencyMs: Math.round(performance.now() - t0) };
     } catch (err) {
       lastErr = err instanceof Error ? err.message : String(err);
-      noteModelFailure(model, err);
+      noteModelFailure(model, err, key);
     }
   }
   return { ok: false, error: lastErr || 'All models failed', latencyMs: Math.round(performance.now() - t0) };
@@ -143,19 +178,68 @@ export async function generateJson<T>(opts: {
 
 export async function generateText(opts: { prompt: string; system?: string; temperature?: number; timeoutMs?: number }): Promise<GenResult<string>> {
   const t0 = performance.now();
-  const ai = gemini();
-  if (!ai) return { ok: false, error: 'GEMINI_API_KEY not configured', latencyMs: 0 };
+  if (!gemini()) return { ok: false, error: 'GEMINI_API_KEY not configured', latencyMs: 0 };
+  const per = opts.timeoutMs ?? 9000;
+  const budget = Math.min(25000, per * 2.5);
   let lastErr = '';
-  for (const model of textModels()) {
+  for (const { model, key, ai } of oneShotCandidates()) {
+    const left = budget - (performance.now() - t0);
+    if (left < 1500) break;
     try {
       const resp = await withTimeout(
         ai.models.generateContent({ model, contents: opts.prompt, config: { temperature: opts.temperature ?? 0.3, ...fastThinking(model), ...(opts.system ? { systemInstruction: opts.system } : {}) } }),
-        opts.timeoutMs ?? 9000
+        Math.min(per, left)
       );
       if (resp.text) return { ok: true, data: resp.text.trim(), model, latencyMs: Math.round(performance.now() - t0) };
     } catch (err) {
       lastErr = err instanceof Error ? err.message : String(err);
-      noteModelFailure(model, err);
+      noteModelFailure(model, err, key);
+    }
+  }
+  return { ok: false, error: lastErr || 'All models failed', latencyMs: Math.round(performance.now() - t0) };
+}
+
+export interface GroundedWebResult {
+  answer: string;
+  sources: Array<{ title: string; uri: string }>;
+}
+
+/** Out-of-context / web fallback grounded with Google Search (`tools: [{ googleSearch: {} }]`). */
+export async function generateGroundedWebAnswer(opts: { prompt: string; system?: string; timeoutMs?: number }): Promise<GenResult<GroundedWebResult>> {
+  const t0 = performance.now();
+  if (!gemini()) return { ok: false, error: 'GEMINI_API_KEY not configured', latencyMs: 0 };
+  const per = opts.timeoutMs ?? 12000;
+  const budget = Math.min(25000, per * 2.2);
+  let lastErr = '';
+  for (const { model, key, ai } of oneShotCandidates()) {
+    const left = budget - (performance.now() - t0);
+    if (left < 1500) break;
+    try {
+      const resp = await withTimeout(
+        ai.models.generateContent({
+          model,
+          contents: opts.prompt,
+          config: {
+            temperature: 0.2,
+            tools: [{ googleSearch: {} }],
+            ...fastThinking(model),
+            ...(opts.system ? { systemInstruction: opts.system } : {}),
+          },
+        }),
+        Math.min(per, left)
+      );
+      if (resp.text) {
+        const chunks = (resp.candidates?.[0] as { groundingMetadata?: { groundingChunks?: Array<{ web?: { title?: string; uri?: string } }> } } | undefined)?.groundingMetadata?.groundingChunks ?? [];
+        const sources = chunks
+          .map((c) => c.web)
+          .filter((w): w is { title?: string; uri: string } => Boolean(w?.uri))
+          .slice(0, 4)
+          .map((w) => ({ title: w.title || 'Google Search', uri: w.uri }));
+        return { ok: true, data: { answer: resp.text.trim(), sources }, model, latencyMs: Math.round(performance.now() - t0) };
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+      noteModelFailure(model, err, key);
     }
   }
   return { ok: false, error: lastErr || 'All models failed', latencyMs: Math.round(performance.now() - t0) };

@@ -44,6 +44,7 @@ export const PERSONAS: Persona[] = [
       { brand: 'Sony', type: 'Television', model: 'KD-55X74L', serial: 'SO23IN667201', purchaseDaysAgo: 820, warrantyEndOffsetDays: -90, nickname: 'Living room TV', room: 'Living room', usage: 'MODERATE', lastServiceDaysAgo: null, extended: { endOffsetDays: 275, provider: 'SureShield Protect' } },
       { brand: 'HP', type: 'Printer', model: 'SMART-TANK-580', serial: 'HP22IN501776', purchaseDaysAgo: 1000, warrantyEndOffsetDays: -270, nickname: 'Study printer', room: 'Study', usage: 'LIGHT', lastServiceDaysAgo: null },
       { brand: 'boAt', type: 'TWS Earbuds', model: 'AIRDOPES-141', serial: 'BO24IN880431', purchaseDaysAgo: 75, warrantyEndOffsetDays: 290, nickname: 'Earbuds', room: 'Bedroom', usage: 'HEAVY', lastServiceDaysAgo: null },
+      { brand: 'Dell', type: 'Mouse', model: 'MS116-OPTICAL', serial: 'DL25IN749310', purchaseDaysAgo: 95, warrantyEndOffsetDays: 270, nickname: 'Dell Mouse MS116 Optical', room: 'Study', usage: 'MODERATE', lastServiceDaysAgo: null },
     ],
   },
   {

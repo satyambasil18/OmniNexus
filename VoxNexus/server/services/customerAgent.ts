@@ -5,7 +5,7 @@ import { detectLanguageFromText, getLanguageConfig } from '../config/languages.t
 import { customerSystemInstruction } from './agentPrompts.ts';
 import { logAudit } from './audit.ts';
 import { cleanField, inferApplianceContext, isUnknownBrand } from './catalogue.ts';
-import { ANSWER_NOW, fastThinking, gemini, noteModelFailure, textModels, withTimeout } from './gemini.ts';
+import { ANSWER_NOW, fastThinking, gemini, modelCandidates, noteModelFailure, withTimeout } from './gemini.ts';
 import { runRag } from './ragService.ts';
 import { bookCallback, createSupportRequest, helplineInfo, startHandoff } from './supportService.ts';
 import { createTicket, getTicket, OPEN_STATUSES, slaState, ticketEvents } from './ticketService.ts';
@@ -81,6 +81,13 @@ function autoLinkWallet(db: DatabaseSync, sessionId: string, customerId: string)
   if (rows.length === 1) updateSession(db, sessionId, { order_id: rows[0].order_id, model_number: (s.model_number as string) || rows[0].model_number, serial_number: (s.serial_number as string) || rows[0].serial_number });
 }
 
+function isSessionSafetyLocked(db: DatabaseSync, sessionId: string): boolean {
+  const ses = getSession(db, sessionId);
+  if (!ses || Number(ses.safety_triggered) !== 1) return false;
+  const openHandoff = db.prepare(`SELECT status FROM handoffs WHERE session_id = ? ORDER BY created_at DESC LIMIT 1`).get(sessionId) as { status: string } | undefined;
+  return !openHandoff || openHandoff.status !== 'RESOLVED';
+}
+
 export async function executeCustomerTool(db: DatabaseSync, sessionId: string, customerId: string, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   ensureSession(db, sessionId, customerId);
   const ses = getSession(db, sessionId)!;
@@ -88,7 +95,11 @@ export async function executeCustomerTool(db: DatabaseSync, sessionId: string, c
   const t0 = performance.now();
   let result: Record<string, unknown>;
   try {
-    result = await runTool();
+    if (isSessionSafetyLocked(db, sessionId) && ['hold_slot', 'confirm_booking_and_create_ticket', 'get_fixing_guideline', 'next_selffix_step'].includes(name)) {
+      result = { status: 'safety_locked', message: 'This chat is locked to a human safety handoff until a support agent releases it. Do not hold slots or give repair steps.' };
+    } else {
+      result = await runTool();
+    }
     updateSession(db, sessionId, { failed_tool_calls: 0 });
     autoLinkWallet(db, sessionId, customerId);
   } catch (err) {
@@ -143,7 +154,7 @@ export async function executeCustomerTool(db: DatabaseSync, sessionId: string, c
         const d = sessionDevice(db, ses, args);
         const rag = await runRag(db, { query: String(args.query || ''), brand: d.brand, applianceType: d.type, orderId: (ses.order_id as string) || undefined, language: String(ses.detected_language || ses.customer_language || 'Auto'), sessionId });
         if (rag.detected.applianceType) updateSession(db, sessionId, { brand: rag.detected.brand || null, appliance_type: rag.detected.applianceType, issue_summary: (ses.issue_summary as string) || String(args.query).slice(0, 200) });
-        return { status: 'ok', answer: rag.answer, recommended_action: rag.recommendedAction, steps: rag.steps, citations: rag.citations.slice(0, 3).map((c) => `[Manual: ${c.docId}, p.${c.page}, clause ${c.clauseId}]`), matched_error: rag.matchedErrorCode, part: rag.partStock };
+        return { status: 'ok', answer: rag.answer, recommended_action: rag.recommendedAction, steps: rag.steps, citations: rag.citations.slice(0, 3).map((c) => `[Manual: ${c.docId}, p.${c.page}, clause ${c.clauseId}]`), matched_error: rag.matchedErrorCode, part: rag.partStock, mode: rag.mode, ...(rag.webSources?.length ? { web_sources: rag.webSources } : {}) };
       }
       case 'get_fixing_guideline': {
         const d = sessionDevice(db, ses, args);
@@ -208,24 +219,45 @@ export async function executeCustomerTool(db: DatabaseSync, sessionId: string, c
       }
       case 'confirm_booking_and_create_ticket': {
         if (!args.user_confirmed) return { status: 'confirmation_required', message: 'Read back device, price, slot, technician and language, and get an explicit yes first.' };
-        if (ses.ticket_id) {
-          const existing = getTicket(db, String(ses.ticket_id));
-          if (existing && OPEN_STATUSES.includes(String(existing.status) as never)) return { status: 'already_booked', ticket: existing, message: 'A ticket already exists for this session. Share its ID instead of booking twice.' };
-        }
-        if (ses.order_id) {
-          const open = db.prepare(`SELECT ticket_id FROM tickets WHERE order_id = ? AND customer_id = ? AND status NOT IN ('RESOLVED','CLOSED','CANCELLED') ORDER BY created_at DESC LIMIT 1`).get(String(ses.order_id), customerId) as { ticket_id: string } | undefined;
-          if (open) return { status: 'already_booked', ticket: getTicket(db, open.ticket_id), message: `This device already has an open repair (${open.ticket_id}). Share its status instead of booking again.` };
-        }
         const d = sessionDevice(db, ses, args);
+        // Resolve the order_id for the requested device (in case the customer switched to another device in the same session).
+        let targetOrderId: string | null = (ses.order_id as string) || null;
+        if ((args.brand || args.appliance_type) && (String(args.brand || '').toLowerCase() !== String(ses.brand || '').toLowerCase() || String(args.appliance_type || '') !== String(ses.appliance_type || ''))) {
+          const matchedOrders = db.prepare('SELECT order_id, model_number, serial_number FROM orders WHERE customer_id = ? AND LOWER(brand) = LOWER(?) AND appliance_type = ?').all(customerId, d.brand, d.type) as Array<Record<string, string>>;
+          targetOrderId = matchedOrders.length >= 1 ? matchedOrders[0].order_id : null;
+          updateSession(db, sessionId, { order_id: targetOrderId, brand: d.brand, appliance_type: d.type, model_number: (args.model_number as string) || matchedOrders[0]?.model_number || null, serial_number: (args.serial_number as string) || matchedOrders[0]?.serial_number || null });
+        }
+        // If this device already has an open ticket, allow creating a new ticket and link the earlier ticket as reference.
+        let referencedTicketId: string | null = null;
+        if (targetOrderId) {
+          const open = db.prepare(`SELECT ticket_id FROM tickets WHERE order_id = ? AND customer_id = ? AND status NOT IN ('RESOLVED','CLOSED','CANCELLED') ORDER BY created_at DESC LIMIT 1`).get(targetOrderId, customerId) as { ticket_id: string } | undefined;
+          if (open) referencedTicketId = open.ticket_id;
+        }
+        if (!referencedTicketId && ses.ticket_id) {
+          const existing = getTicket(db, String(ses.ticket_id));
+          if (existing && OPEN_STATUSES.includes(String(existing.status) as never) && String(existing.brand).toLowerCase() === d.brand.toLowerCase() && String(existing.appliance_type) === d.type) {
+            referencedTicketId = String(existing.ticket_id);
+          }
+        }
+        const baseIssue = String(args.issue_summary || ses.issue_summary || 'Repair requested');
+        const issueWithRef = referencedTicketId ? `${baseIssue} [Ref: ${referencedTicketId}]` : baseIssue;
+        const diagWithRef = referencedTicketId
+          ? `${args.diagnostic_reason ? `${String(args.diagnostic_reason)} · ` : ''}Follow-up ticket referencing ${referencedTicketId}`
+          : (args.diagnostic_reason as string);
         const ticket = createTicket(db, {
-          sessionId, customerId, orderId: (ses.order_id as string) || null, applianceType: d.type, brand: d.brand,
+          sessionId, customerId, orderId: targetOrderId, applianceType: d.type, brand: d.brand,
           modelNumber: (args.model_number as string) || (ses.model_number as string), serialNumber: (args.serial_number as string) || (ses.serial_number as string),
-          errorCode: (args.error_code as string) || (ses.error_code as string), issueSummary: String(args.issue_summary || ses.issue_summary || 'Repair requested'), diagnosticReason: args.diagnostic_reason as string,
+          errorCode: (args.error_code as string) || (ses.error_code as string), issueSummary: issueWithRef, diagnosticReason: diagWithRef,
           channel: String(ses.channel || 'VOICE') === 'TEXT' ? 'TEXT' : 'VOICE', triageDecision: (ses.triage_decision as string) || undefined, ruleTriggered: (ses.rule_triggered as string) || undefined,
           providerType: (args.provider_type as 'FIXNEXUS' | 'AUTHORISED') || null, techId: (args.tech_id as string) || null, slotId: (args.slot_id as string) || (ses.held_slot_id as string) || null,
           customerLanguage: String(ses.detected_language || ses.customer_language), techLanguage: String(ses.tech_language), evidencePhotos: JSON.parse(String(ses.evidence_photos_json || '[]')), createdBy: 'AI',
         });
-        return { status: 'ticket_created', ticket: { ticket_id: ticket.ticket_id, status: ticket.status, tech_name: ticket.tech_name, slot_date: ticket.slot_date, slot_window: ticket.slot_window, final_price_inr: ticket.final_price_inr, provider_type: ticket.provider_type, otp_on_screen: true } };
+        updateSession(db, sessionId, { held_slot_id: null });
+        return {
+          status: 'ticket_created',
+          ...(referencedTicketId ? { referenced_ticket_id: referencedTicketId } : {}),
+          ticket: { ticket_id: ticket.ticket_id, status: ticket.status, tech_name: ticket.tech_name, slot_date: ticket.slot_date, slot_window: ticket.slot_window, final_price_inr: ticket.final_price_inr, provider_type: ticket.provider_type, otp_on_screen: true, ...(referencedTicketId ? { referenced_ticket_id: referencedTicketId } : {}) },
+        };
       }
       case 'set_language_preferences': {
         const cl = args.customer_language ? getLanguageConfig(String(args.customer_language)).code : null;
@@ -269,14 +301,51 @@ export async function executeCustomerTool(db: DatabaseSync, sessionId: string, c
   }
 }
 
-function recentTranscript(db: DatabaseSync, sessionId: string) {
-  return (db.prepare('SELECT speaker, text FROM chat_messages WHERE session_id = ? ORDER BY created_at DESC LIMIT 12').all(sessionId) as Array<{ speaker: string; text: string }>).reverse();
+function recentTranscript(db: DatabaseSync, sessionId: string, limit = 16) {
+  return (db.prepare('SELECT speaker, text FROM chat_messages WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(sessionId, limit) as Array<{ speaker: string; text: string }>).reverse();
+}
+
+/** Formats persisted chat_messages into strictly alternating user/model Content turns for Gemini chats.create({ history }). */
+function buildGeminiHistory(db: DatabaseSync, sessionId: string, currentUserText: string): Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> {
+  const rows = recentTranscript(db, sessionId, 18);
+  // /api/me/chat saves the current USER message right before calling runChatTurn; drop that trailing copy so we don't duplicate it.
+  if (rows.length && rows[rows.length - 1].speaker === 'USER' && rows[rows.length - 1].text === currentUserText) {
+    rows.pop();
+  }
+  const turns: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+  for (const r of rows) {
+    const text = (r.text || '').trim();
+    if (!text) continue;
+    const role: 'user' | 'model' = r.speaker === 'AI' ? 'model' : 'user';
+    const formatted = r.speaker === 'SYSTEM' ? `[System event] ${text}` : text;
+    const prev = turns[turns.length - 1];
+    if (prev && prev.role === role) {
+      prev.parts[0].text += `\n${formatted}`;
+    } else {
+      turns.push({ role, parts: [{ text: formatted }] });
+    }
+  }
+  // Gemini history should start with 'user' and end with 'model' before the next sendMessage('user').
+  while (turns.length && turns[0].role !== 'user') turns.shift();
+  if (turns.length && turns[turns.length - 1].role === 'user') {
+    turns.push({ role: 'model', parts: [{ text: 'Understood, continuing from that context.' }] });
+  }
+  return turns;
+}
+
+/** Compact conversation summary injected into Live Voice system instructions on connect/reconnect. */
+export function recentConversationSummary(db: DatabaseSync, sessionId: string): string {
+  const rows = recentTranscript(db, sessionId, 10).filter((r) => (r.text || '').trim().length > 0);
+  if (!rows.length) return '';
+  return rows.map((r) => `${r.speaker}: ${r.text.slice(0, 300)}`).join('\n');
 }
 
 export function saveMessage(db: DatabaseSync, m: { sessionId: string; customerId: string; speaker: 'USER' | 'AI' | 'SYSTEM'; channel: 'VOICE' | 'TEXT' | 'RAG' | 'VISION'; language: string; text: string; citations?: unknown }): void {
   db.prepare(`INSERT INTO chat_messages VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`).run(
     `MSG-${Date.now()}-${Math.floor(Math.random() * 1e6)}`, m.sessionId, m.customerId, m.speaker, m.channel, m.language, m.text.slice(0, 4000), m.citations ? JSON.stringify(m.citations) : null, toIstIso()
   );
+  // Invalidate cached text chat if a voice/vision/rag message arrived so the next text turn includes it.
+  if (m.channel !== 'TEXT') chats.delete(m.sessionId);
 }
 
 // ------------------------------------------------------------------ typed chat turn (Gemini text w/ tools -> deterministic router)
@@ -286,12 +355,21 @@ export interface ChatTurnResult {
   language: string;
   tools: Array<{ name: string; result: Record<string, unknown> }>;
   suggestedActions: Array<'BOOK_TECHNICIAN' | 'TALK_TO_HUMAN' | 'BOOK_CALLBACK' | 'OPEN_TICKETS' | 'START_SELF_FIX' | 'CALL_HELPLINE' | 'ADD_DEVICE'>;
+  safetyLocked?: boolean;
   latencyMs: number;
 }
 
-const chats = new Map<string, { chat: ReturnType<NonNullable<ReturnType<typeof gemini>>['chats']['create']>; model: string; at: number }>();
+const chats = new Map<string, { chat: ReturnType<NonNullable<ReturnType<typeof gemini>>['chats']['create']>; model: string; key: string; at: number }>();
+/** A text reply never waits longer than this for Gemini; after it the instant rules engine answers. */
+const CHAT_BUDGET_MS = 30000;
 
-export async function runChatTurn(db: DatabaseSync, sessionId: string, customerId: string, text: string): Promise<ChatTurnResult> {
+export async function runChatTurn(
+  db: DatabaseSync,
+  sessionId: string,
+  customerId: string,
+  text: string,
+  onEvent?: (ev: { type: 'tool'; name: string } | { type: 'delta'; text: string }) => void
+): Promise<ChatTurnResult> {
   const t0 = performance.now();
   ensureSession(db, sessionId, customerId, 'TEXT');
   updateSession(db, sessionId, { channel: 'TEXT' });
@@ -301,51 +379,90 @@ export async function runChatTurn(db: DatabaseSync, sessionId: string, customerI
   const language = languageMode === 'Auto' ? detected : languageMode;
   if (languageMode === 'Auto') updateSession(db, sessionId, { detected_language: detected });
   const tools: ChatTurnResult['tools'] = [];
-  const ai = gemini();
 
-  if (ai) {
-    for (const model of textModels()) {
+  if (isSessionSafetyLocked(db, sessionId)) {
+    const hing = language === 'Hinglish' || language === 'Hindi';
+    const reply = hing
+      ? `⚠️ Yeh chat safety escalation ki wajah se abhi human support agent ke paas locked hai. Kripya MCB/main power band rakhein aur device ko haath na lagayein. Emergency: Fire Brigade **101**, Ambulance **102 / 108**, Emergency **112**, ya Support Helpline **${CONFIG.HELPLINE_NUMBER}** par call karein.`
+      : `⚠️ This chat is locked to a human safety handoff until a support agent releases it. Keep the main MCB/power off and stay away from the appliance. Emergency: Fire Brigade **101**, Ambulance **102 / 108**, Emergency **112**, or Support Helpline **${CONFIG.HELPLINE_NUMBER}**.`;
+    onEvent?.({ type: 'delta', text: reply });
+    return { reply, mode: 'OFFLINE_RULES', language, tools, suggestedActions: ['CALL_HELPLINE', 'TALK_TO_HUMAN'], safetyLocked: true, latencyMs: Math.round(performance.now() - t0) };
+  }
+
+  if (gemini()) {
+    const toolCache = new Map<string, Record<string, unknown>>();
+    // Try every model on the main key, then on backup keys, inside one overall time budget.
+    for (const { model, key, ai } of modelCandidates()) {
+      const left = () => CHAT_BUDGET_MS - (performance.now() - t0);
+      if (left() < 3000) break;
+      const limit = () => Math.max(2000, Math.min(15000, left()));
       try {
         let entry = chats.get(sessionId);
-        if (!entry || entry.model !== model || Date.now() - entry.at > 30 * 60000) {
+        if (!entry || entry.model !== model || entry.key !== key || Date.now() - entry.at > 30 * 60000) {
+          const history = buildGeminiHistory(db, sessionId, text);
           entry = {
             model,
+            key,
             at: Date.now(),
-            chat: ai.chats.create({ model, config: { systemInstruction: buildCustomerInstruction(db, customerId, languageMode, String(ses.tech_language), 'TEXT'), tools: [{ functionDeclarations: CUSTOMER_TOOLS }], temperature: 0.4, ...fastThinking(model) } }),
+            chat: ai.chats.create({ model, history, config: { systemInstruction: buildCustomerInstruction(db, customerId, languageMode, String(ses.tech_language), 'TEXT'), tools: [{ functionDeclarations: CUSTOMER_TOOLS }], temperature: 0.4, ...fastThinking(model) } }),
           };
           chats.set(sessionId, entry);
         }
-        let resp = await withTimeout(entry.chat.sendMessage({ message: text }), 15000);
-        const MAX_HOPS = 8;
+        let resp = await withTimeout(entry.chat.sendMessage({ message: text }), limit());
+        const MAX_HOPS = 6;
         for (let hop = 0; hop < MAX_HOPS && resp.functionCalls?.length; hop++) {
-          const parts = [];
-          for (const fc of resp.functionCalls) {
-            const r = await executeCustomerTool(db, sessionId, customerId, fc.name || '', (fc.args || {}) as Record<string, unknown>);
-            tools.push({ name: fc.name || '', result: r });
-            parts.push({ functionResponse: { name: fc.name || '', response: r } });
-          }
-          resp = await withTimeout(entry.chat.sendMessage({ message: parts, ...(hop === MAX_HOPS - 1 ? { config: ANSWER_NOW } : {}) }), 15000);
+          const parts = await Promise.all(
+            resp.functionCalls.map(async (fc) => {
+              const fname = fc.name || '';
+              const fargs = (fc.args || {}) as Record<string, unknown>;
+              const cacheKey = `${fname}:${JSON.stringify(fargs)}`;
+              let r = toolCache.get(cacheKey);
+              if (!r) {
+                r = await executeCustomerTool(db, sessionId, customerId, fname, fargs);
+                toolCache.set(cacheKey, r);
+                tools.push({ name: fname, result: r });
+                onEvent?.({ type: 'tool', name: fname });
+              }
+              return { functionResponse: { name: fname, response: r } };
+            })
+          );
+          resp = await withTimeout(entry.chat.sendMessage({ message: parts, ...(hop === MAX_HOPS - 1 || left() < 6000 ? { config: ANSWER_NOW } : {}) }), limit());
         }
-        if (resp.text) return { reply: resp.text.trim(), mode: 'GEMINI', language, tools, suggestedActions: suggestFrom(tools, text), latencyMs: Math.round(performance.now() - t0) };
+        if (resp.text) {
+          const reply = resp.text.trim();
+          onEvent?.({ type: 'delta', text: reply });
+          const locked = isSessionSafetyLocked(db, sessionId);
+          return { reply, mode: 'GEMINI', language, tools, suggestedActions: suggestFrom(tools, text), ...(locked ? { safetyLocked: true } : {}), latencyMs: Math.round(performance.now() - t0) };
+        }
       } catch (err) {
-        noteModelFailure(model, err);
+        noteModelFailure(model, err, key);
         console.warn(`[chat] ${model} failed, trying next:`, (err instanceof Error ? err.message : String(err)).slice(0, 160));
         chats.delete(sessionId);
       }
     }
   }
-  return offlineRouter(db, sessionId, customerId, text, language, tools, t0);
+  const off = await offlineRouter(db, sessionId, customerId, text, language, tools, t0);
+  onEvent?.({ type: 'delta', text: off.reply });
+  return off;
 }
 
 function suggestFrom(tools: ChatTurnResult['tools'], text: string): ChatTurnResult['suggestedActions'] {
   const names = tools.map((t) => t.name);
   const out = new Set<ChatTurnResult['suggestedActions'][number]>();
-  if (names.includes('escalate_to_human')) out.add('CALL_HELPLINE');
+  if (names.includes('escalate_to_human')) {
+    out.add('CALL_HELPLINE');
+    out.add('TALK_TO_HUMAN');
+  }
+  if (names.includes('transfer_to_human_agent') || names.includes('get_support_contacts')) {
+    out.add('TALK_TO_HUMAN');
+    out.add('CALL_HELPLINE');
+  }
   const triage = tools.find((t) => t.name === 'get_triage_decision')?.result.decision;
   if (triage === 'SELF_FIX') out.add('START_SELF_FIX');
   if (triage === 'DISPATCH' || triage === 'DISPATCH_FIXNEXUS_ONLY' || names.includes('get_price_options')) out.add('BOOK_TECHNICIAN');
-  if (/human|agent|person|insaan|baat|call me|callback/i.test(text)) {
+  if (/human|agent|person|insaan|baat|call me|callback|support/i.test(text)) {
     out.add('TALK_TO_HUMAN');
+    out.add('CALL_HELPLINE');
     out.add('BOOK_CALLBACK');
   }
   return Array.from(out);

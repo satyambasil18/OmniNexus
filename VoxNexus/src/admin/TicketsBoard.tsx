@@ -7,7 +7,7 @@ import { useData } from '../lib/hooks';
 import { navigate, useRoute } from '../lib/router';
 import type { Row } from '../lib/types';
 import { useApp } from '../store/app';
-import { Badge, Drawer, Empty, PriorityPill, SectionHeader, Segmented, Skeleton, Spinner, StatusPill } from '../components/ui';
+import { Badge, Drawer, Empty, OtpReveal, PriorityPill, SectionHeader, Segmented, Skeleton, Spinner, StatusPill } from '../components/ui';
 import { VoiceDictateButton } from '../components/widgets';
 import { useActions } from './actions';
 
@@ -29,7 +29,7 @@ function TicketDrawer({ id, onClose }: { id: string | null; onClose: () => void 
             <div className="card-sub p-3"><div className="text-[11px] text-slate-600">SLA</div><div className={`text-sm font-semibold ${SLA_STYLE[String((t.sla as Row).state)]}`}>{OPEN.includes(String(t.status)) ? slaText(t.sla as Row) : (t.sla as Row).state === 'MET' ? 'Met' : 'Missed'}</div><div className="text-[10px] text-slate-500">{t.tat_hours}h target</div></div>
             <div className="card-sub p-3"><div className="text-[11px] text-slate-600">Price</div><div className="text-sm font-semibold text-slate-900">{Number(t.final_price_inr) === 0 ? 'Free (warranty)' : inr(t.final_price_inr)}</div><div className="text-[10px] text-slate-500">{t.provider_type}</div></div>
             <div className="card-sub p-3"><div className="text-[11px] text-slate-600">Warranty</div><div className="text-sm font-semibold text-slate-900">{String(t.warranty_status || '—').replace('_', ' ')}</div><div className="truncate text-[10px] text-slate-500">{t.warranty_clause}</div></div>
-            <div className="card-sub p-3"><div className="text-[11px] text-slate-600">Visit</div><div className="text-sm font-semibold text-slate-900">{t.slot_date ? fmtDate(t.slot_date) : '—'}</div><div className="text-[10px] text-slate-500">{t.slot_window} · OTP {t.otp_code}</div></div>
+            <div className="card-sub p-3"><div className="text-[11px] text-slate-600">Visit</div><div className="text-sm font-semibold text-slate-900">{t.slot_date ? fmtDate(t.slot_date) : '—'}</div><div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-500"><span>{t.slot_window} · OTP</span><OtpReveal otp={t.otp_code} compact /></div></div>
           </div>
 
           <section className="card-sub p-4">
@@ -133,7 +133,7 @@ function TicketDrawer({ id, onClose }: { id: string | null; onClose: () => void 
 export default function TicketsBoard() {
   const { param, query } = useRoute();
   const meta = useApp((s) => s.meta);
-  const [f, setF] = useState({ status: query.get('status') || 'OPEN', city: query.get('city') || '', priority: query.get('priority') || '', sla: query.get('sla') || '', brand: query.get('brand') || '', q: '' });
+  const [f, setF] = useState({ status: query.get('q') ? '' : query.get('status') || 'OPEN', city: query.get('city') || '', priority: query.get('priority') || '', sla: query.get('sla') || '', brand: query.get('brand') || '', q: query.get('q') || '' });
   const [view, setView] = useState<'table' | 'board'>('table');
   const qs = useMemo(() => new URLSearchParams(Object.entries(f).filter(([, v]) => v) as Array<[string, string]>).toString(), [f]);
   const { data, loading } = useData(() => api.get<{ total: number; tickets: Row[] }>(`/admin/tickets?${qs}`), [qs], ['ticket_updated', 'action_executed']);

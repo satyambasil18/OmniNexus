@@ -79,3 +79,39 @@ export function useInterval(fn: () => void, ms: number | null) {
     return () => window.clearInterval(id);
   }, [ms]);
 }
+
+/**
+ * Smoothly scrolls a chat/dialog container to the bottom when new content arrives,
+ * without hijacking outer page scroll or pulling away when the user scrolled up to read.
+ */
+export function useSmartScroll(depKey: unknown) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = dist < 72;
+    pinnedRef.current = nearBottom;
+    setShowJump(!nearBottom);
+  }, []);
+
+  const jumpToBottom = useCallback((force = true) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (force) pinnedRef.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    setShowJump(false);
+  }, []);
+
+  useEffect(() => {
+    if (pinnedRef.current) {
+      const el = scrollRef.current;
+      if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+  }, [depKey]);
+
+  return { scrollRef, onScroll, showJump, jumpToBottom };
+}

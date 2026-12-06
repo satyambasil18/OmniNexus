@@ -175,3 +175,35 @@ describe('support console: password-gated actions and copilot', () => {
     }
   });
 });
+
+describe('guided add-device flow over HTTP', () => {
+  it('identifies by text, confirms, adds without invoice, and is isolated per customer', async () => {
+    const tok = await login('satyam', 'satyam123');
+    const idf = await call('POST', '/api/me/devices/register/identify', { description: 'Daikin 1.5 ton inverter split AC' }, tok);
+    assert.equal(idf.status, 200);
+    assert.ok(idf.json.draftId);
+    const id = idf.json.draftId as string;
+    // must confirm product before an invoice check
+    assert.equal((await call('POST', `/api/me/devices/register/${id}/invoice`, { dataUrl: 'data:image/png;base64,' + 'A'.repeat(80) }, tok)).status, 409);
+    // another account cannot touch this draft
+    const other = await login('arjun', 'arjun123');
+    assert.equal((await call('POST', `/api/me/devices/register/${id}/confirm`, { brand: 'Daikin', applianceType: 'Air Conditioner', confirmed: true }, other)).status, 404);
+    assert.equal((await call('POST', `/api/me/devices/register/${id}/confirm`, { brand: 'Daikin', applianceType: 'Air Conditioner', confirmed: false }, tok)).status, 400);
+    const ok = await call('POST', `/api/me/devices/register/${id}/confirm`, { brand: 'Daikin', applianceType: String(idf.json.detected.applianceType || 'Air Conditioner'), confirmed: true }, tok);
+    assert.equal(ok.status, 200);
+    const commit = await call('POST', `/api/me/devices/register/${id}/commit`, { confirmed: true, path: 'WITHOUT_INVOICE' }, tok);
+    assert.equal(commit.status, 200);
+    assert.equal(commit.json.warrantyBasis, 'SELF_DECLARED');
+    const detail = await call('GET', `/api/me/devices/${commit.json.device.order_id}`, undefined, tok);
+    assert.equal(detail.json.registration.warrantyBasis, 'SELF_DECLARED');
+    assert.equal(detail.json.warranty.covered, false);
+    // committing twice is refused
+    assert.equal((await call('POST', `/api/me/devices/register/${id}/commit`, { confirmed: true, path: 'WITHOUT_INVOICE' }, tok)).status, 409);
+  });
+  it('staff can list pending invoice reviews', async () => {
+    const staff = await login('admin', '12345', 'STAFF');
+    const r = await call('GET', '/api/admin/device-reviews', undefined, staff);
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.json.reviews));
+  });
+});

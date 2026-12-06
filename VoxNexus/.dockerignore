@@ -12,3 +12,6 @@ docs/screenshots
 coverage
 npm-debug.log*
 .DS_Store
+.agent/
+prototype inputs/
+stitch_fixnexus_ai_repair_assistant/

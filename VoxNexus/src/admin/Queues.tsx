@@ -39,7 +39,7 @@ function Handoffs() {
     }
   })();
   return (
-    <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+    <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
       <ul className="max-h-[70vh] space-y-2 overflow-y-auto">
         {list.map((x) => (
           <li key={x.handoff_id}>

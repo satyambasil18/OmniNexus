@@ -51,6 +51,7 @@ export const api = {
   get: <T = Record<string, unknown>>(p: string, signal?: AbortSignal) => request<T>('GET', p, undefined, signal),
   post: <T = Record<string, unknown>>(p: string, body: unknown = {}) => request<T>('POST', p, body),
   patch: <T = Record<string, unknown>>(p: string, body: unknown = {}) => request<T>('PATCH', p, body),
+  del: <T = Record<string, unknown>>(p: string) => request<T>('DELETE', p),
 };
 
 /** Reads a File/Blob into a data URL (images, audio). */
@@ -74,4 +75,11 @@ export async function shrinkImage(dataUrl: string, maxSide = 1280, quality = 0.8
   c.height = Math.round(img.height * scale);
   c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', quality);
+}
+
+/** Reads an invoice image/PDF, downscales images for Gemini Vision, and runs `/me/devices/scan-invoice`. */
+export async function scanInvoiceFile(file: File): Promise<{ ok: boolean; error?: string; result?: Record<string, unknown> }> {
+  const raw = await fileToDataUrl(file);
+  const dataUrl = file.type.startsWith('image/') ? await shrinkImage(raw, 1400) : raw;
+  return api.post('/me/devices/scan-invoice', { dataUrl });
 }

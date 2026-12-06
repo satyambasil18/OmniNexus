@@ -16,10 +16,29 @@ function SearchBox({ value, onChange, placeholder }: { value: string; onChange: 
 function Technicians() {
   const meta = useApp((s) => s.meta);
   const [city, setCity] = useState('');
+  const [pickedTech, setPickedTech] = useState<string | null>(null);
+  const [otpInput, setOtpInput] = useState('');
+  const [jobBusy, setJobBusy] = useState(false);
   const { data, loading } = useData(() => api.get<{ technicians: Row[]; summary: Row[] }>(`/admin/technicians${city ? `?city=${encodeURIComponent(city)}` : ''}`), [city], ['ticket_updated']);
+  const { data: techView, reload: reloadTechView } = useData(
+    () => (pickedTech ? api.get<{ technician: Row; jobs: Row[] }>(`/admin/technicians/${pickedTech}/jobs`) : Promise.resolve(null)),
+    [pickedTech],
+    ['ticket_updated']
+  );
+  const updateJob = async (ticketId: string, status: 'ON_THE_WAY' | 'IN_PROGRESS' | 'RESOLVED') => {
+    if (!pickedTech) return;
+    setJobBusy(true);
+    try {
+      await api.post(`/admin/technicians/${pickedTech}/jobs/${ticketId}/status`, { status, ...(status === 'IN_PROGRESS' && otpInput ? { otp: otpInput } : {}) });
+      setOtpInput('');
+      void reloadTechView(true);
+    } finally {
+      setJobBusy(false);
+    }
+  };
   return (
     <div className="space-y-4">
-      <SectionHeader icon={<Wrench className="h-4 w-4" />} title="Technician network" subtitle="FixNexus multi-brand specialists and brand-authorised partners, by city" right={<select className="input w-auto text-sm" value={city} onChange={(e) => setCity(e.target.value)}><option value="">All cities</option>{meta?.cities.map((c) => <option key={c.city}>{c.city}</option>)}</select>} />
+      <SectionHeader icon={<Wrench className="h-4 w-4" />} title="Technician network" subtitle="FixNexus multi-brand specialists and brand-authorised partners. Click any technician to open Field Tech View." right={<select className="input w-auto text-sm" value={city} onChange={(e) => setCity(e.target.value)}><option value="">All cities</option>{meta?.cities.map((c) => <option key={c.city}>{c.city}</option>)}</select>} />
       {loading && !data ? <Skeleton className="h-80" /> : data && (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
@@ -36,8 +55,8 @@ function Technicians() {
               <thead className="bg-slate-900/[0.02]"><tr className="text-left text-[11px] uppercase tracking-wider text-slate-500"><th className="px-3 py-2.5">Technician</th><th className="px-3 py-2.5">Type</th><th className="px-3 py-2.5">City</th><th className="px-3 py-2.5">Languages</th><th className="px-3 py-2.5">Skills</th><th className="px-3 py-2.5">Rating</th><th className="px-3 py-2.5">Active jobs</th></tr></thead>
               <tbody>
                 {data.technicians.map((t) => (
-                  <tr key={t.tech_id} className="border-t border-slate-900/[0.05]">
-                    <td className="px-3 py-2"><div className="text-slate-800">{t.name}</div><div className="font-mono text-[10px] text-slate-500">{t.tech_id} · {t.experience_years}y · {t.completed_jobs} jobs</div></td>
+                  <tr key={t.tech_id} onClick={() => setPickedTech(String(t.tech_id))} className="cursor-pointer border-t border-slate-900/[0.05] hover:bg-teal-50/50">
+                    <td className="px-3 py-2"><div className="font-medium text-slate-800">{t.name}</div><div className="font-mono text-[10px] text-slate-500">{t.tech_id} · {t.experience_years}y · {t.completed_jobs} jobs</div></td>
                     <td className="px-3 py-2">{t.provider_type === 'AUTHORISED' ? <Badge tone="cyan">{t.brand_auth} authorised</Badge> : <Badge tone="violet">FixNexus</Badge>}</td>
                     <td className="px-3 py-2 text-xs text-slate-700">{t.city} {t.pincode}</td>
                     <td className="px-3 py-2 text-xs text-slate-700">{(JSON.parse(String(t.languages_json)) as string[]).join(', ')}</td>
@@ -51,6 +70,48 @@ function Technicians() {
           </div>
         </>
       )}
+      <Drawer open={Boolean(pickedTech)} onClose={() => setPickedTech(null)} title={techView ? `Field Tech View · ${String(techView.technician.name)}` : 'Field Tech View'}>
+        {techView && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+              <div className="font-semibold text-slate-900">{String(techView.technician.tech_id)} · {String(techView.technician.city)}</div>
+              <div>Assigned jobs: {(techView.jobs || []).length}</div>
+            </div>
+            {(techView.jobs || []).length === 0 ? (
+              <p className="text-sm text-slate-500">No jobs assigned to this technician yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {techView.jobs.map((j) => (
+                  <div key={String(j.ticket_id)} className="rounded-xl border border-slate-200 p-3 text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-semibold text-slate-900">{String(j.ticket_id)} · {String(j.brand)} {String(j.appliance_type).split(' (')[0]}</span>
+                      <StatusPill status={String(j.status)} />
+                    </div>
+                    <div className="text-slate-700">{String(j.customer_name)} ({String(j.customer_city)}) · {String(j.slot_date)} {String(j.slot_window)}</div>
+                    <div className="rounded-lg bg-teal-50/70 p-2 text-slate-800"><b>Translated brief ({String(j.tech_language)}):</b> {String(j.tech_brief_translated)}</div>
+                    {!['RESOLVED', 'CLOSED', 'CANCELLED'].includes(String(j.status)) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {j.status === 'ASSIGNED' || j.status === 'BOOKED' ? (
+                          <button disabled={jobBusy} className="btn-ghost btn-sm" onClick={() => void updateJob(String(j.ticket_id), 'ON_THE_WAY')}>Mark On the Way</button>
+                        ) : null}
+                        {j.status === 'ON_THE_WAY' && (
+                          <>
+                            <input className="input w-24 text-xs" placeholder={`OTP (${String(j.otp_code)})`} value={otpInput} onChange={(e) => setOtpInput(e.target.value)} />
+                            <button disabled={jobBusy} className="btn-primary btn-sm" onClick={() => void updateJob(String(j.ticket_id), 'IN_PROGRESS')}>Verify OTP &amp; Start</button>
+                          </>
+                        )}
+                        {j.status === 'IN_PROGRESS' && (
+                          <button disabled={jobBusy} className="btn-primary btn-sm" onClick={() => void updateJob(String(j.ticket_id), 'RESOLVED')}>Mark Resolved</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }
@@ -59,21 +120,35 @@ function Inventory() {
   const { propose } = useActions();
   const [status, setStatus] = useState('NEEDS_ORDER');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 25;
   const [po, setPo] = useState<Row | null>(null);
   const [qty, setQty] = useState(10);
-  const { data, loading } = useData(() => api.get<Row>(`/admin/inventory?status=${status}&q=${encodeURIComponent(q)}`), [status, q], ['inventory_updated', 'action_executed']);
+  const { data, loading } = useData(
+    () => api.get<Row>(`/admin/inventory?status=${status}&q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`),
+    [status, q, page],
+    ['inventory_updated', 'action_executed']
+  );
+  const total = Number(data?.total ?? 0);
+  const totalPages = Math.max(1, Number(data?.totalPages ?? Math.ceil(total / pageSize)));
+  const items = (data?.items as Row[] || []);
+  const startIdx = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const endIdx = (page - 1) * pageSize + items.length;
+  const pageNums = Array.from({ length: totalPages }, (_, i) => i + 1).filter(
+    (p) => p === 1 || p === totalPages || Math.abs(p - page) <= 2
+  );
   return (
     <div className="space-y-4">
       <SectionHeader icon={<Boxes className="h-4 w-4" />} title="Parts inventory" subtitle="Brand-specific spares by warehouse. Purchase orders need your password." />
-      <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-3">
-          <div className="flex flex-wrap gap-2"><Segmented size="sm" value={status} onChange={setStatus} options={[{ value: 'NEEDS_ORDER', label: 'Needs order' }, { value: 'LOW_STOCK', label: 'Low' }, { value: 'IN_STOCK', label: 'In stock' }, { value: 'ALL', label: 'All' }]} /><div className="min-w-[220px] flex-1"><SearchBox value={q} onChange={setQ} placeholder="SKU, part, brand, device…" /></div></div>
+          <div className="flex flex-wrap gap-2"><Segmented size="sm" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: 'NEEDS_ORDER', label: 'Needs order' }, { value: 'LOW_STOCK', label: 'Low' }, { value: 'IN_STOCK', label: 'In stock' }, { value: 'ALL', label: 'All' }]} /><div className="min-w-[220px] flex-1"><SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="SKU, part, brand, device…" /></div></div>
           {loading && !data ? <Skeleton className="h-80" /> : (
             <div className="card overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-slate-900/[0.02]"><tr className="text-left text-[11px] uppercase tracking-wider text-slate-500"><th className="px-3 py-2.5">Part</th><th className="px-3 py-2.5">Brand / device</th><th className="px-3 py-2.5">Stock</th><th className="px-3 py-2.5">Warehouse</th><th className="px-3 py-2.5">Price</th><th className="px-3 py-2.5" /></tr></thead>
                 <tbody>
-                  {(data?.items as Row[] || []).map((p) => (
+                  {items.map((p) => (
                     <tr key={p.sku} className="border-t border-slate-900/[0.05]">
                       <td className="px-3 py-2"><div className="text-slate-800">{p.part_name}</div><div className="font-mono text-[10px] text-slate-500">{p.sku}</div></td>
                       <td className="px-3 py-2 text-xs text-slate-700">{p.brand}<div className="text-slate-500">{String(p.appliance_type).split(' (')[0]}</div></td>
@@ -85,7 +160,25 @@ function Inventory() {
                   ))}
                 </tbody>
               </table>
-              <div className="p-2 text-[11px] text-slate-500">Showing {(data?.items as Row[] || []).length} of {String(data?.total ?? '')}</div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.06] px-3 py-2.5 text-xs text-slate-600">
+                <span>Showing {startIdx}–{endIdx} of {total} · Page {page} of {totalPages}</span>
+                <div className="flex flex-wrap items-center gap-1">
+                  <button type="button" className="btn-ghost btn-sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</button>
+                  {pageNums.map((n, idx) => (
+                    <span key={n} className="inline-flex items-center gap-1">
+                      {idx > 0 && n - pageNums[idx - 1] > 1 && <span className="px-1 text-slate-400">…</span>}
+                      <button
+                        type="button"
+                        onClick={() => setPage(n)}
+                        className={`min-w-[30px] rounded-lg px-2 py-1 text-xs font-semibold ${n === page ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+                      >
+                        {n}
+                      </button>
+                    </span>
+                  ))}
+                  <button type="button" className="btn-ghost btn-sm" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>Next</button>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -119,7 +212,7 @@ function Customers() {
   return (
     <div className="space-y-4">
       <SectionHeader icon={<Users className="h-4 w-4" />} title="Customers" subtitle="Demo personas first, then the synthetic customer base" right={<div className="w-72"><SearchBox value={q} onChange={setQ} placeholder="Name, city or ID" /></div>} />
-      <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         {loading && !data ? <Skeleton className="h-80" /> : (
           <div className="card overflow-x-auto">
             <table className="w-full text-sm">
@@ -157,7 +250,7 @@ function Knowledge() {
   return (
     <div className="space-y-4">
       <SectionHeader icon={<Library className="h-4 w-4" />} title="Knowledge base" subtitle={`${totals.manuals ?? '…'} manuals · ${totals.chunks ?? '…'} indexed passages · ${totals.errorCodes ?? '…'} error codes. Brand questions only cite that brand or the universal guide.`} right={<div className="w-72"><SearchBox value={q} onChange={setQ} placeholder="Brand, device or title" /></div>} />
-      <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         {loading && !data ? <Skeleton className="h-80" /> : (
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {manuals.map((m) => (

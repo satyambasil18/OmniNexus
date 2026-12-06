@@ -1,9 +1,9 @@
 import { motion } from 'framer-motion';
-import { CalendarCheck, CircleCheck, ClipboardList, Headset, History, MessageCircle, PhoneCall, Send, Siren, UserRound } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, CalendarCheck, CircleCheck, ClipboardList, Headset, History, MessageCircle, PhoneCall, Send, Siren, UserRound } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { fmtDate, fmtDateTime, timeAgo } from '../lib/format';
-import { useData } from '../lib/hooks';
+import { useData, useSmartScroll } from '../lib/hooks';
 import { useRoute } from '../lib/router';
 import type { Row } from '../lib/types';
 import { toast, toastError, useApp } from '../store/app';
@@ -18,12 +18,9 @@ function LiveChat({ handoff, sessionId, onChange }: { handoff: Row | null; sessi
   const [reason, setReason] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
   const active = handoff && ['WAITING', 'ACTIVE'].includes(String(handoff.status));
   const msgs = (handoff?.messages as Row[]) || [];
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [msgs.length]);
+  const { scrollRef, onScroll, showJump, jumpToBottom } = useSmartScroll(msgs.length);
   const start = async () => {
     setBusy(true);
     try {
@@ -57,25 +54,29 @@ function LiveChat({ handoff, sessionId, onChange }: { handoff: Row | null; sessi
       </div>
     );
   return (
-    <div className="flex h-[460px] flex-col">
+    <div className="relative flex h-[460px] flex-col">
       <div className="mb-2 flex items-center gap-2 rounded-xl bg-slate-900/[0.04] p-2.5 text-sm">
         {handoff.status === 'WAITING' ? <><span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-400" /></span><span className="text-amber-800">Waiting for an agent · you are #{String(handoff.queuePosition || 1)} in line</span></> : <><span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /><span className="text-emerald-800">{String(handoff.claimed_by)} is chatting with you</span></>}
         <Badge className="ml-auto">{handoff.handoff_id}</Badge>
       </div>
-      <div className="flex-1 space-y-2 overflow-y-auto rounded-xl border border-slate-900/[0.06] p-3" aria-live="polite">
+      <div ref={scrollRef} onScroll={onScroll} className="chat-scroll flex-1 space-y-2 overflow-y-auto rounded-xl border border-slate-900/[0.06] p-3" aria-live="polite">
         {msgs.map((m) => (
           <div key={m.msg_id} className={`flex ${m.speaker === 'USER' ? 'justify-end' : m.speaker === 'SYSTEM' ? 'justify-center' : ''}`}>
             {m.speaker === 'SYSTEM' ? <span className="rounded-full bg-slate-900/5 px-3 py-1 text-[11px] text-slate-600">{m.text}</span> : (
               <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.speaker === 'USER' ? 'bg-cyan-400/15 text-cyan-900' : 'bg-violet-400/15 text-violet-900'}`}>
                 {m.speaker !== 'USER' && <div className="mb-0.5 text-[10px] font-semibold text-violet-700">{m.author}</div>}
                 {m.text}
-                <div className="mt-0.5 text-[10px] opacity-60">{fmtDateTime(m.created_at)}</div>
+                <div className="mt-0.5 text-[10px] text-slate-600">{fmtDateTime(m.created_at)}</div>
               </div>
             )}
           </div>
         ))}
-        <div ref={endRef} />
       </div>
+      {showJump && (
+        <button type="button" onClick={() => jumpToBottom(true)} className="absolute bottom-14 right-3 z-10 inline-flex items-center gap-1 rounded-full border border-teal-500/30 bg-white/95 px-2.5 py-1 text-xs font-semibold text-teal-800 shadow">
+          <ArrowDown className="h-3 w-3" /> Latest
+        </button>
+      )}
       <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message…" aria-label="Message to agent" />
         <VoiceDictateButton onText={(t) => setText((x) => (x ? `${x} ${t}` : t))} label="" className="!px-3" />
@@ -186,7 +187,7 @@ export default function Support() {
     <div className="space-y-5">
       <SectionHeader icon={<Headset className="h-4 w-4" />} title="Support" subtitle="Real people, when you want them: live chat, a callback at your time, or a written request." />
       <HelplineBar onCallback={() => setTab('callback')} onHuman={() => setTab('chat')} />
-      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="card p-5">
           <Segmented value={tab} onChange={setTab} options={[{ value: 'chat', label: <><MessageCircle className="h-4 w-4" />Live agent</> }, { value: 'callback', label: <><PhoneCall className="h-4 w-4" />Callback</> }, { value: 'form', label: <><ClipboardList className="h-4 w-4" />Request form</> }]} />
           <div className="mt-5">

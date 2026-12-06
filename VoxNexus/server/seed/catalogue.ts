@@ -882,10 +882,10 @@ export const APPLIANCE_TYPES: ApplianceTypeDef[] = [
 
 // Realistic Brand -> Appliance types mapping (~130 combinations across 25 brands)
 export const BRAND_APPLIANCE_MAP: Record<string, string[]> = {
-  Samsung: ['Television', 'Refrigerator (Single & Double Door)', 'Air Conditioner (Split)', 'Washing Machine (Top & Front Load)', 'Microwave Oven', 'Soundbar', 'Mobile Phone', 'Tablet', 'Laptop', 'Smartwatch', 'Air Purifier'],
+  Samsung: ['Television', 'Refrigerator (Single & Double Door)', 'Air Conditioner (Split)', 'Washing Machine (Top & Front Load)', 'Microwave Oven', 'Soundbar', 'Mobile Phone', 'Tablet', 'Laptop', 'Monitor', 'Smartwatch', 'TWS Earbuds', 'Air Purifier'],
   LG: ['Television', 'Refrigerator (Single & Double Door)', 'Air Conditioner (Split)', 'Window AC', 'Washing Machine (Top & Front Load)', 'Microwave Oven', 'Dishwasher', 'Water Purifier (RO)', 'Soundbar', 'Air Purifier'],
   Sony: ['Television', 'Soundbar', 'Bluetooth Speaker', 'TWS Earbuds'],
-  Apple: ['Mobile Phone', 'Tablet', 'Laptop', 'Desktop', 'Smartwatch', 'TWS Earbuds'],
+  Apple: ['Mobile Phone', 'Tablet', 'Laptop', 'Desktop', 'Monitor', 'Mouse', 'Keyboard', 'Smartwatch', 'TWS Earbuds'],
   Daikin: ['Air Conditioner (Split)', 'Window AC', 'Air Purifier'],
   Voltas: ['Air Conditioner (Split)', 'Window AC', 'Refrigerator (Single & Double Door)', 'Washing Machine (Top & Front Load)', 'Air Cooler', 'Water Purifier (RO)'],
   Whirlpool: ['Refrigerator (Single & Double Door)', 'Washing Machine (Top & Front Load)', 'Air Conditioner (Split)', 'Microwave Oven', 'Dishwasher', 'Water Purifier (RO)', 'Chimney'],
@@ -896,9 +896,9 @@ export const BRAND_APPLIANCE_MAP: Record<string, string[]> = {
   Bajaj: ['Geyser', 'Mixer Grinder', 'Air Cooler', 'Room Heater', 'Ceiling Fan', 'Table / Pedestal Fan', 'Iron', 'Electric Kettle', 'Toaster', 'Induction Cooktop', 'Inverter'],
   Havells: ['Geyser', 'Ceiling Fan', 'Table / Pedestal Fan', 'Air Cooler', 'Room Heater', 'LED Light / Smart Bulb', 'Mixer Grinder', 'Induction Cooktop', 'Iron', 'Electric Kettle', 'Air Purifier', 'Inverter', 'UPS'],
   Philips: ['LED Light / Smart Bulb', 'Air Fryer', 'Mixer Grinder', 'Induction Cooktop', 'Vacuum Cleaner', 'Iron', 'Electric Kettle', 'Toaster', 'Soundbar', 'Air Purifier', 'Smart Speaker'],
-  Dell: ['Laptop', 'Desktop', 'Printer', 'UPS'],
-  HP: ['Laptop', 'Desktop', 'Printer', 'UPS'],
-  Lenovo: ['Laptop', 'Desktop', 'Tablet', 'Smart Speaker'],
+  Dell: ['Laptop', 'Desktop', 'Monitor', 'Mouse', 'Keyboard', 'Webcam', 'Printer', 'UPS'],
+  HP: ['Laptop', 'Desktop', 'Monitor', 'Mouse', 'Keyboard', 'Webcam', 'Printer', 'UPS'],
+  Lenovo: ['Laptop', 'Desktop', 'Monitor', 'Mouse', 'Keyboard', 'Webcam', 'Tablet', 'Smart Speaker'],
   boAt: ['Soundbar', 'Bluetooth Speaker', 'TWS Earbuds', 'Smartwatch', 'Power Bank'],
   Noise: ['Smartwatch', 'Fitness Band', 'TWS Earbuds', 'Bluetooth Speaker'],
   'Fire-Boltt': ['Smartwatch', 'Fitness Band', 'TWS Earbuds'],

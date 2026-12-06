@@ -171,6 +171,10 @@ export function updateHandoff(db: DatabaseSync, handoffId: string, status: 'ACTI
   const note = status === 'ACTIVE' ? `${agent} joined the conversation.` : status === 'RESOLVED' ? `${agent} closed the conversation.` : `${agent} scheduled a callback.`;
   postHandoffMessage(db, handoffId, 'SYSTEM', 'FixNexus', note);
   db.prepare('UPDATE handoffs SET status = ?, claimed_by = COALESCE(claimed_by, ?), updated_at = ? WHERE handoff_id = ?').run(status, agent, toIstIso(), handoffId);
+  if (status === 'RESOLVED' && h.session_id) {
+    db.prepare('UPDATE triage_sessions SET safety_triggered = 0 WHERE session_id = ?').run(String(h.session_id));
+    broadcastEvent('session_updated', { sessionId: String(h.session_id), safetyReleased: true }, { customerId: String(h.customer_id) });
+  }
   logAudit(db, { actor: agent, eventType: 'HANDOFF_UPDATED', action: `${handoffId} -> ${status}` });
   const updated = db.prepare('SELECT * FROM handoffs WHERE handoff_id = ?').get(handoffId) as Record<string, unknown>;
   broadcastEvent('handoff_updated', updated, { customerId: String(h.customer_id) });

@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { BookOpenCheck, Boxes, CircleCheck, FileText, Headset, Search, ShieldAlert, Sparkles, Timer, Wrench } from 'lucide-react';
+import { BookOpenCheck, Boxes, CircleCheck, FileText, Headset, Search, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp, Timer, Wrench } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { inr } from '../lib/format';
@@ -34,12 +34,14 @@ export default function HelpCenter() {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<Row | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const [helpful, setHelpful] = useState<'yes' | 'no' | null>(null);
 
   const ask = async (text = q) => {
     if (text.trim().length < 2) return;
     setBusy(true);
     try {
       const out = await api.post<{ resolution: Row }>('/me/rag', { query: text, brand: brand || undefined, applianceType: type || undefined });
+      setHelpful(null);
       setRes(out.resolution);
       setHistory((h) => [text, ...h.filter((x) => x !== text)].slice(0, 6));
     } catch (e) {
@@ -86,7 +88,7 @@ export default function HelpCenter() {
       {!res && !busy && <Empty icon={<BookOpenCheck className="h-6 w-6" />} title="921 manuals, 2,300+ error codes" body="Every answer cites the exact document, page and clause. If your brand isn't catalogued, the FixNexus universal guide is used, never another brand's manual." />}
 
       {res && a && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="grid gap-4 lg:grid-cols-[1fr_340px]">
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="card p-5">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Badge tone={a.tone}>{a.icon}{a.label}</Badge>
@@ -103,9 +105,45 @@ export default function HelpCenter() {
               </ol>
             )}
             <div className="mt-4 flex flex-wrap gap-2">
-              {res.recommendedAction !== 'SELF_FIX' && <button className="btn-primary btn-sm" onClick={() => navigate('assistant', '', { mode: 'text' })}><Wrench className="h-4 w-4" /> Book a technician</button>}
+              {res.recommendedAction !== 'SELF_FIX' && <button className="btn-primary btn-sm" onClick={() => navigate('assistant', '', { mode: 'text', q })}><Wrench className="h-4 w-4" /> Book a technician</button>}
               <button className="btn-ghost btn-sm" onClick={() => navigate('support', '', { open: 'chat' })}><Headset className="h-4 w-4" /> Ask a person</button>
-              {(res.followUps as string[]).map((f) => <button key={f} className="chip border-violet-400/25 bg-violet-400/10 text-violet-800" onClick={() => { setQ(f); void ask(f); }}>{f}</button>)}
+              {(res.followUps as string[]).map((f) => <button key={f} className="chip border-light-secondary/25 bg-indigo-soft text-light-secondary" onClick={() => { setQ(f); void ask(f); }}>{f}</button>)}
+            </div>
+
+            <div className="mt-5 rounded-[12px] border border-light-outline-variant bg-light-surface-container-low p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-light-on-surface">Did this solve your issue?</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHelpful('yes')}
+                    aria-pressed={helpful === 'yes'}
+                    className={`chip ${helpful === 'yes' ? 'border-light-success bg-light-success text-white' : 'border-light-outline-variant bg-white text-light-on-surface-variant hover:border-light-success'}`}
+                  >
+                    <ThumbsUp className="h-3.5 w-3.5" /> Yes, worked
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHelpful('no')}
+                    aria-pressed={helpful === 'no'}
+                    className={`chip ${helpful === 'no' ? 'border-light-tertiary bg-light-tertiary text-white' : 'border-light-outline-variant bg-white text-light-on-surface-variant hover:border-light-tertiary'}`}
+                  >
+                    <ThumbsDown className="h-3.5 w-3.5" /> Still broken
+                  </button>
+                </div>
+              </div>
+              {helpful === 'yes' && (
+                <p className="mt-2 text-xs font-medium text-light-success">Glad that helped! Remember to switch power off before touching any panels.</p>
+              )}
+              {helpful === 'no' && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-light-outline-variant pt-2.5 text-xs">
+                  <span className="text-light-on-surface-variant">Let&apos;s send a specialist or open live chat:</span>
+                  <div className="flex gap-2">
+                    <button type="button" className="btn-primary btn-sm" onClick={() => navigate('assistant', '', { mode: 'text', q })}><Wrench className="h-3.5 w-3.5" /> Book technician</button>
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => navigate('support', '', { open: 'chat' })}><Headset className="h-3.5 w-3.5" /> Ask a person</button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
           <div className="space-y-3">

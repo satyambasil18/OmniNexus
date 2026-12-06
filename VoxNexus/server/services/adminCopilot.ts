@@ -1,3 +1,4 @@
+import { reviewRegistration } from './deviceRegistration.ts';
 import { Type, type FunctionDeclaration } from '@google/genai';
 import { DatabaseSync } from 'node:sqlite';
 import { CONFIG, newId, offsetIstIso, toIstIso } from '../config.ts';
@@ -29,14 +30,14 @@ export const ADMIN_TOOLS: FunctionDeclaration[] = [
   { name: 'list_support_requests', description: 'Manual support form requests.', parameters: obj({ status: { type: S }, urgency: { type: S } }) },
   { name: 'list_live_handoffs', description: 'Customers waiting for or chatting with a human agent.', parameters: obj({}) },
   { name: 'find_technicians_for_ticket', description: 'Best alternative technicians for a ticket.', parameters: obj({ ticket_id: { type: S } }, ['ticket_id']) },
-  { name: 'check_part_stock', description: 'Spare part stock by SKU, part name, brand or appliance.', parameters: obj({ query: { type: S } }, ['query']) },
+  { name: 'check_part_stock', description: 'Spare part stock by SKU, part name, brand, appliance, or stock status. Use status=OUT_OF_STOCK (or NEEDS_ORDER) for zero-stock / out-of-stock items, or status=LOW_STOCK for low stock.', parameters: obj({ query: { type: S }, status: { type: S, enum: ['OUT_OF_STOCK', 'NEEDS_ORDER', 'LOW_STOCK', 'IN_STOCK'] }, limit: { type: N } }) },
   { name: 'propose_ticket_status_change', description: 'Prepare a status change (e.g. RESOLVED, CLOSED, CANCELLED, ON_THE_WAY). Needs password confirmation.', parameters: obj({ ticket_id: { type: S }, new_status: { type: S, enum: [...TICKET_STATUSES] }, note: { type: S } }, ['ticket_id', 'new_status']) },
   { name: 'propose_ticket_reassign', description: 'Prepare a technician reassignment. Needs password confirmation.', parameters: obj({ ticket_id: { type: S }, tech_id: { type: S } }, ['ticket_id', 'tech_id']) },
   { name: 'propose_customer_note', description: 'Prepare a note on a ticket (customer-visible or internal). Needs password confirmation.', parameters: obj({ ticket_id: { type: S }, note: { type: S }, visible_to_customer: { type: B } }, ['ticket_id', 'note']) },
   { name: 'propose_callback_update', description: 'Prepare a callback status change (SCHEDULED, CALLED, NO_ANSWER, CLOSED). Needs password confirmation.', parameters: obj({ callback_id: { type: S }, status: { type: S, enum: ['SCHEDULED', 'CALLED', 'NO_ANSWER', 'CLOSED'] }, notes: { type: S } }, ['callback_id', 'status']) },
   { name: 'propose_convert_request', description: 'Prepare converting a manual support request into a ticket. Needs password confirmation.', parameters: obj({ request_id: { type: S } }, ['request_id']) },
   { name: 'ticket_breakdown', description: 'Aggregate tickets into a table: counts, open, resolved, SLA breached, average rating, revenue and customer savings grouped by one dimension. Use for "how many", "which city/brand has most", trends by day and comparisons.', parameters: obj({ group_by: { type: S, enum: ['status', 'priority', 'city', 'brand', 'appliance_type', 'provider_type', 'technician', 'created_day', 'warranty_status', 'channel', 'customer_language'] }, status: { type: S, enum: ['OPEN', ...TICKET_STATUSES], description: 'OPEN = every unresolved ticket (NEW, BOOKED, ASSIGNED, ON_THE_WAY, IN_PROGRESS, AWAITING_PARTS, ESCALATED). Use OPEN whenever the user says open, pending, active or unresolved.' }, city: { type: S }, brand: { type: S }, appliance_type: { type: S }, priority: { type: S }, days: { type: N }, sort_by: { type: S, enum: ['tickets', 'open', 'sla_breached', 'avg_rating', 'revenue_inr'] }, limit: { type: N } }, ['group_by']) },
-  { name: 'run_readonly_sql', description: 'Run ONE read-only SQLite SELECT over the support database when the other tools cannot answer (joins, custom filters, rankings). Tables: tickets, ticket_events, technicians, tech_slots, parts_inventory, purchase_orders, callback_requests, support_requests, handoffs, customers (no passwords), orders, brands, appliance_types, warranty_offers, care_plans, subscriptions. Returns up to 50 rows.', parameters: obj({ sql: { type: S }, purpose: { type: S } }, ['sql']) },
+  { name: 'run_readonly_sql', description: 'Run ONE read-only SQLite SELECT over the support database when the other tools cannot answer (joins, custom filters, rankings). Tables: tickets, ticket_events, technicians, tech_slots, parts_inventory (stock_status is IN_STOCK, LOW_STOCK, or NEEDS_ORDER when stock_qty = 0 / out of stock), purchase_orders, callback_requests, support_requests, handoffs, customers (no passwords), orders, brands, appliance_types, warranty_offers, care_plans, subscriptions. Returns up to 50 rows.', parameters: obj({ sql: { type: S }, purpose: { type: S } }, ['sql']) },
   { name: 'draft_customer_reply', description: 'Draft a short message to the customer of a ticket in their language (not sent).', parameters: obj({ ticket_id: { type: S }, intent: { type: S } }, ['ticket_id', 'intent']) },
 ];
 
@@ -74,6 +75,12 @@ function validateProposal(db: DatabaseSync, type: string, payload: Record<string
     if (!r) return `Request ${payload.request_id} not found.`;
     if (r.ticket_id) return `${payload.request_id} is already ticket ${r.ticket_id}.`;
   }
+  if (type === 'DEVICE_REVIEW') {
+    if (!['APPROVE', 'REJECT'].includes(String(payload.decision))) return 'Decision must be APPROVE or REJECT.';
+    const r = db.prepare('SELECT review_status FROM device_registrations WHERE draft_id = ?').get(String(payload.draft_id)) as { review_status: string } | undefined;
+    if (!r) return `Registration ${payload.draft_id} not found.`;
+    if (r.review_status !== 'PENDING') return `${payload.draft_id} is not waiting for review.`;
+  }
   if (type === 'PURCHASE_ORDER') {
     if (!db.prepare('SELECT 1 FROM parts_inventory WHERE sku = ?').get(String(payload.sku))) return `SKU ${payload.sku} not found.`;
     const q = Number(payload.qty);
@@ -100,6 +107,7 @@ const SUMMARIES: Record<string, (p: Record<string, unknown>) => string> = {
   CALLBACK_UPDATE: (p) => `Mark callback ${p.callback_id} as ${p.status}`,
   CONVERT_REQUEST: (p) => `Convert request ${p.request_id} into a repair ticket`,
   PURCHASE_ORDER: (p) => `Order ${p.qty} x ${p.sku}`,
+  DEVICE_REVIEW: (p) => `${p.decision === 'APPROVE' ? 'Approve' : 'Reject'} invoice verification ${p.draft_id}`,
 };
 
 /** Used by the console UI buttons: same password-gated pipeline as the copilot. */
@@ -107,7 +115,7 @@ export function proposeDirect(db: DatabaseSync, staff: StaffCtx, type: string, p
   if (!SUMMARIES[type]) throw Object.assign(new Error('Unknown action type.'), { status: 400 });
   const err = validateProposal(db, type, payload);
   if (err) throw Object.assign(new Error(err), { status: 422 });
-  const target = String(payload.ticket_id || payload.callback_id || payload.request_id || payload.sku || '');
+  const target = String(payload.ticket_id || payload.callback_id || payload.request_id || payload.sku || payload.draft_id || '');
   return proposeAction(db, staff, type, target, payload, SUMMARIES[type](payload), source);
 }
 
@@ -165,6 +173,9 @@ export function confirmAction(db: DatabaseSync, staff: StaffCtx, actionId: strin
       case 'CONVERT_REQUEST':
         result = convertRequestToTicket(db, String(p.request_id), actor);
         break;
+      case 'DEVICE_REVIEW':
+        result = reviewRegistration(db, String(p.draft_id), String(p.decision) as 'APPROVE' | 'REJECT', actor, p.note ? String(p.note) : undefined);
+        break;
       case 'PURCHASE_ORDER':
         result = placePurchaseOrder(db, String(p.sku), Number(p.qty), actor);
         break;
@@ -188,12 +199,17 @@ export function cancelAction(db: DatabaseSync, staff: StaffCtx, actionId: string
 }
 
 // ------------------------------------------------------------------ read tools
-export function dashboardStats(db: DatabaseSync) {
-  const byStatus = db.prepare('SELECT status, COUNT(*) AS c FROM tickets GROUP BY status').all() as Array<{ status: string; c: number }>;
-  const open = db.prepare(`SELECT * FROM tickets WHERE status IN (${OPEN_STATUSES.map(() => '?').join(',')})`).all(...OPEN_STATUSES) as Array<Record<string, unknown>>;
+export function dashboardStats(db: DatabaseSync, assignedAgent?: string) {
+  const tWhere = assignedAgent ? ' WHERE assigned_agent = ?' : '';
+  const tAnd = assignedAgent ? ' AND assigned_agent = ?' : '';
+  const tPs = assignedAgent ? [assignedAgent] : [];
+  const byStatus = db.prepare(`SELECT status, COUNT(*) AS c FROM tickets${tWhere} GROUP BY status`).all(...tPs) as Array<{ status: string; c: number }>;
+  const open = db.prepare(`SELECT * FROM tickets WHERE status IN (${OPEN_STATUSES.map(() => '?').join(',')})${tAnd}`).all(...OPEN_STATUSES, ...tPs) as Array<Record<string, unknown>>;
   const sla = open.map(slaState);
   const today = toIstIso().slice(0, 10);
   const q = (sql: string, ...a: string[]) => (db.prepare(sql).get(...a) as { c: number }).c;
+  const hAgentCond = assignedAgent ? ` AND (claimed_by = ? OR claimed_by LIKE ?)` : '';
+  const hAgentPs = assignedAgent ? [assignedAgent, `%${assignedAgent.replace(/^agent\./, '')}%`] : [];
   return {
     total_tickets: byStatus.reduce((s, r) => s + r.c, 0),
     open_tickets: open.length,
@@ -201,20 +217,20 @@ export function dashboardStats(db: DatabaseSync) {
     sla_breached: sla.filter((s) => s.state === 'BREACHED').length,
     sla_at_risk: sla.filter((s) => s.state === 'AT_RISK').length,
     p1_open: open.filter((t) => t.priority === 'P1').length,
-    created_today: q(`SELECT COUNT(*) AS c FROM tickets WHERE substr(created_at,1,10) = ?`, today),
-    resolved_today: q(`SELECT COUNT(*) AS c FROM tickets WHERE substr(resolved_at,1,10) = ?`, today),
-    callbacks_waiting: q(`SELECT COUNT(*) AS c FROM callback_requests WHERE status IN ('REQUESTED','SCHEDULED')`),
-    requests_new: q(`SELECT COUNT(*) AS c FROM support_requests WHERE status IN ('NEW','IN_REVIEW')`),
-    handoffs_waiting: q(`SELECT COUNT(*) AS c FROM handoffs WHERE status = 'WAITING'`),
-    handoffs_active: q(`SELECT COUNT(*) AS c FROM handoffs WHERE status = 'ACTIVE'`),
-    parts_needs_order: q(`SELECT COUNT(*) AS c FROM parts_inventory WHERE stock_status = 'NEEDS_ORDER'`),
-    parts_low: q(`SELECT COUNT(*) AS c FROM parts_inventory WHERE stock_status = 'LOW_STOCK'`),
-    avg_rating: Number(((db.prepare('SELECT AVG(rating) AS a FROM tickets WHERE rating IS NOT NULL').get() as { a: number | null }).a ?? 0).toFixed(2)),
-    total_saved_inr: (db.prepare('SELECT SUM(saving_inr) AS s FROM tickets').get() as { s: number | null }).s ?? 0,
+    created_today: q(`SELECT COUNT(*) AS c FROM tickets WHERE substr(created_at,1,10) = ?${tAnd}`, today, ...tPs),
+    resolved_today: q(`SELECT COUNT(*) AS c FROM tickets WHERE substr(resolved_at,1,10) = ?${tAnd}`, today, ...tPs),
+    callbacks_waiting: q(`SELECT COUNT(*) AS c FROM callback_requests WHERE status IN ('REQUESTED','SCHEDULED')${tAnd}`, ...tPs),
+    requests_new: q(`SELECT COUNT(*) AS c FROM support_requests WHERE status IN ('NEW','IN_REVIEW')${tAnd}`, ...tPs),
+    handoffs_waiting: assignedAgent ? 0 : q(`SELECT COUNT(*) AS c FROM handoffs WHERE status = 'WAITING'`),
+    handoffs_active: q(`SELECT COUNT(*) AS c FROM handoffs WHERE status = 'ACTIVE'${hAgentCond}`, ...hAgentPs),
+    parts_needs_order: assignedAgent ? 0 : q(`SELECT COUNT(*) AS c FROM parts_inventory WHERE stock_status = 'NEEDS_ORDER'`),
+    parts_low: assignedAgent ? 0 : q(`SELECT COUNT(*) AS c FROM parts_inventory WHERE stock_status = 'LOW_STOCK'`),
+    avg_rating: Number(((db.prepare(`SELECT AVG(rating) AS a FROM tickets WHERE rating IS NOT NULL${tAnd}`).get(...tPs) as { a: number | null }).a ?? 0).toFixed(2)),
+    total_saved_inr: (db.prepare(`SELECT SUM(saving_inr) AS s FROM tickets${tWhere}`).get(...tPs) as { s: number | null }).s ?? 0,
   };
 }
 
-export function searchTickets(db: DatabaseSync, f: Record<string, unknown>) {
+export function searchTickets(db: DatabaseSync, f: Record<string, unknown>, assignedAgent?: string) {
   const where: string[] = [];
   const params: string[] = [];
   const add = (sql: string, v: unknown) => {
@@ -222,6 +238,7 @@ export function searchTickets(db: DatabaseSync, f: Record<string, unknown>) {
     where.push(sql);
     params.push(String(v));
   };
+  if (assignedAgent) add('assigned_agent = ?', assignedAgent);
   const status = f.status ? String(f.status).toUpperCase().replace(/\s+/g, '_') : '';
   if (status === 'OPEN') where.push(`status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(',')})`);
   else add('status = ?', status);
@@ -248,10 +265,11 @@ const GROUPS: Record<string, string> = {
 };
 
 /** Grouped ticket analytics for the copilot (the model turns the rows into a table). */
-export function ticketBreakdown(db: DatabaseSync, f: Record<string, unknown>) {
+export function ticketBreakdown(db: DatabaseSync, f: Record<string, unknown>, assignedAgent?: string) {
   const dim = GROUPS[String(f.group_by)] ?? 'status';
   const where: string[] = [];
   const ps: Array<string | number> = [];
+  if (assignedAgent) (where.push('assigned_agent = ?'), ps.push(assignedAgent));
   const st = f.status ? String(f.status).toUpperCase().replace(/\s+/g, '_') : '';
   if (st === 'OPEN') where.push(`status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(',')})`);
   else if (st) (where.push('status = ?'), ps.push(st));
@@ -312,6 +330,7 @@ export function runReadonlySql(db: DatabaseSync, sqlIn: string): Record<string, 
 
 export async function executeAdminTool(db: DatabaseSync, staff: StaffCtx, name: string, args: Record<string, unknown>, source: string): Promise<Record<string, unknown>> {
   const t0 = performance.now();
+  const agentOnly = staff.role === 'AGENT' ? staff.username : undefined;
   let out: Record<string, unknown>;
   try {
     out = await run();
@@ -324,24 +343,26 @@ export async function executeAdminTool(db: DatabaseSync, staff: StaffCtx, name: 
   async function run(): Promise<Record<string, unknown>> {
     switch (name) {
       case 'search_tickets': {
-        const r = searchTickets(db, args);
+        const r = searchTickets(db, args, agentOnly);
         return { status: 'ok', ...r, ...(r.total_matches === 0 && args.status && String(args.status).toUpperCase() !== 'OPEN' ? { note: `No tickets have status ${args.status}. For all unresolved tickets use status OPEN.` } : {}) };
       }
       case 'get_ticket_details': {
         const id = String(args.ticket_id).toUpperCase().replace(/^TKT\s?-?/, 'TKT-');
         const t = getTicket(db, id);
         if (!t) return { status: 'not_found', message: `No ticket ${id}.` };
+        if (agentOnly && t.assigned_agent !== agentOnly) return { status: 'forbidden', message: `Ticket ${id} is not assigned to ${agentOnly}.` };
         const events = db.prepare('SELECT event_type, to_status, actor, note, created_at FROM ticket_events WHERE ticket_id = ? ORDER BY created_at').all(id);
         const { evidence_photos_json, ...rest } = t;
         void evidence_photos_json;
         return { status: 'ok', ticket: rest, sla: slaState(t), allowed_next_status: TRANSITIONS[String(t.status) as TicketStatus], timeline: events };
       }
       case 'get_dashboard_stats':
-        return { status: 'ok', ...dashboardStats(db) };
+        return { status: 'ok', ...dashboardStats(db, agentOnly) };
       case 'list_callbacks': {
         const st = args.status ? String(args.status).toUpperCase() : '';
         const conds: string[] = [];
         const ps: string[] = [];
+        if (agentOnly) (conds.push('assigned_agent = ?'), ps.push(agentOnly));
         if (st === 'WAITING' || st === 'PENDING' || st === 'OPEN') conds.push(`status IN ('REQUESTED','SCHEDULED')`);
         else if (st) (conds.push('status = ?'), ps.push(st));
         if (args.language) (conds.push('LOWER(language) = LOWER(?)'), ps.push(String(args.language)));
@@ -353,13 +374,19 @@ export async function executeAdminTool(db: DatabaseSync, staff: StaffCtx, name: 
       case 'list_support_requests': {
         const conds: string[] = [];
         const ps: string[] = [];
+        if (agentOnly) (conds.push('assigned_agent = ?'), ps.push(agentOnly));
         if (args.status) (conds.push('status = ?'), ps.push(String(args.status).toUpperCase()));
         if (args.urgency) (conds.push('urgency = ?'), ps.push(String(args.urgency).toUpperCase()));
         return { status: 'ok', requests: db.prepare(`SELECT request_id, customer_name, city, brand, appliance_type, category, urgency, substr(description,1,120) AS description, status FROM support_requests ${conds.length ? `WHERE ${conds.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT 15`).all(...ps) };
       }
-      case 'list_live_handoffs':
+      case 'list_live_handoffs': {
+        if (agentOnly) {
+          return { status: 'ok', handoffs: db.prepare(`SELECT handoff_id, customer_name, reason, language, priority, status, claimed_by, created_at FROM handoffs WHERE status IN ('WAITING','ACTIVE') AND (claimed_by = ? OR claimed_by LIKE ?) ORDER BY priority DESC, created_at`).all(agentOnly, `%${agentOnly.replace(/^agent\./, '')}%`) };
+        }
         return { status: 'ok', handoffs: db.prepare(`SELECT handoff_id, customer_name, reason, language, priority, status, claimed_by, created_at FROM handoffs WHERE status IN ('WAITING','ACTIVE') ORDER BY priority DESC, created_at`).all() };
+      }
       case 'find_technicians_for_ticket': {
+        if (agentOnly) return { status: 'forbidden', message: 'Technician fleet routing is restricted to Admin / Support Lead.' };
         const t = getTicket(db, String(args.ticket_id).toUpperCase());
         if (!t) return { status: 'not_found' };
         const c = db.prepare('SELECT * FROM customers WHERE customer_id = ?').get(String(t.customer_id)) as Record<string, unknown>;
@@ -367,18 +394,40 @@ export async function executeAdminTool(db: DatabaseSync, staff: StaffCtx, name: 
         return { status: 'ok', current_tech: t.tech_id, options: res.all.slice(0, 6).map((x) => ({ tech_id: x.tech_id, name: x.name, provider: x.provider_type, why: x.why, slots: x.available_slots_count })) };
       }
       case 'check_part_stock': {
-        const qy = `%${String(args.query || '')}%`;
-        return { status: 'ok', parts: db.prepare(`SELECT sku, part_name, brand, appliance_type, stock_qty, stock_status, warehouse_city, pending_po_qty FROM parts_inventory WHERE sku LIKE ? OR part_name LIKE ? OR brand LIKE ? OR appliance_type LIKE ? ORDER BY stock_qty ASC LIMIT 12`).all(qy, qy, qy, qy) };
+        if (agentOnly) return { status: 'forbidden', message: 'Inventory data is restricted to Admin / Support Lead.' };
+        const rawQ = String(args.query || '').trim();
+        const statusArg = String(args.status || '').toUpperCase();
+        const lim = Math.min(Math.max(Number(args.limit) || 12, 1), 25);
+        const outCount = Number((db.prepare(`SELECT COUNT(*) AS c FROM parts_inventory WHERE stock_qty = 0 OR stock_status = 'NEEDS_ORDER'`).get() as { c: number }).c);
+        const lowCount = Number((db.prepare(`SELECT COUNT(*) AS c FROM parts_inventory WHERE stock_status = 'LOW_STOCK'`).get() as { c: number }).c);
+        const isOut = statusArg === 'OUT_OF_STOCK' || statusArg === 'NEEDS_ORDER' || /\b(out\s*of\s*stock|zero\s*stock|needs\s*order|empty|stockout)\b/i.test(rawQ);
+        const isLow = statusArg === 'LOW_STOCK' || /\blow\s*stock\b/i.test(rawQ);
+        if (isOut) {
+          const parts = db.prepare(`SELECT sku, part_name, brand, appliance_type, stock_qty, stock_status, warehouse_city, pending_po_qty FROM parts_inventory WHERE stock_qty = 0 OR stock_status = 'NEEDS_ORDER' ORDER BY pending_po_qty ASC, part_name ASC LIMIT ?`).all(lim);
+          return { status: 'ok', filter: 'OUT_OF_STOCK (stock_qty = 0 / NEEDS_ORDER)', total_out_of_stock: outCount, total_low_stock: lowCount, parts };
+        }
+        if (isLow) {
+          const parts = db.prepare(`SELECT sku, part_name, brand, appliance_type, stock_qty, stock_status, warehouse_city, pending_po_qty FROM parts_inventory WHERE stock_status = 'LOW_STOCK' ORDER BY stock_qty ASC, part_name ASC LIMIT ?`).all(lim);
+          return { status: 'ok', filter: 'LOW_STOCK', total_out_of_stock: outCount, total_low_stock: lowCount, parts };
+        }
+        if (statusArg === 'IN_STOCK') {
+          const parts = db.prepare(`SELECT sku, part_name, brand, appliance_type, stock_qty, stock_status, warehouse_city, pending_po_qty FROM parts_inventory WHERE stock_status = 'IN_STOCK' ORDER BY stock_qty DESC LIMIT ?`).all(lim);
+          return { status: 'ok', filter: 'IN_STOCK', total_out_of_stock: outCount, total_low_stock: lowCount, parts };
+        }
+        const qy = `%${rawQ}%`;
+        return { status: 'ok', total_out_of_stock: outCount, total_low_stock: lowCount, parts: db.prepare(`SELECT sku, part_name, brand, appliance_type, stock_qty, stock_status, warehouse_city, pending_po_qty FROM parts_inventory WHERE sku LIKE ? OR part_name LIKE ? OR brand LIKE ? OR appliance_type LIKE ? ORDER BY stock_qty ASC LIMIT ?`).all(qy, qy, qy, qy, lim) };
       }
       case 'ticket_breakdown': {
-        const r = ticketBreakdown(db, args);
+        const r = ticketBreakdown(db, args, agentOnly);
         return { status: 'ok', ...r, ...(r.total_tickets === 0 && args.status && String(args.status).toUpperCase() !== 'OPEN' ? { note: `No tickets have status ${args.status}. For all unresolved tickets use status OPEN.` } : {}) };
       }
       case 'run_readonly_sql':
+        if (agentOnly) return { status: 'forbidden', message: 'Global SQL analytics are restricted to Support Lead / Admin. Use search_tickets or ticket_breakdown for your assigned cases.' };
         return runReadonlySql(db, String(args.sql || ''));
       case 'draft_customer_reply': {
         const t = getTicket(db, String(args.ticket_id).toUpperCase());
         if (!t) return { status: 'not_found' };
+        if (agentOnly && t.assigned_agent !== agentOnly) return { status: 'forbidden', message: `Ticket ${t.ticket_id} is not assigned to ${agentOnly}.` };
         return { status: 'ok', customer_language: t.customer_language, context: { ticket_id: t.ticket_id, customer: t.customer_name, device: `${t.brand} ${t.appliance_type}`, status: t.status, slot: `${t.slot_date} ${t.slot_window}`, tech: t.tech_name }, instruction: `Write the draft in ${t.customer_language} for intent: ${args.intent}. It is NOT sent automatically.` };
       }
       default:
@@ -412,18 +461,41 @@ function compact(v: unknown, max = 14000): string {
  *  3. ANSWER: a tool-free request turns the tool results into Markdown (summary line + table).
  * Each request rotates to another Flash model if one is rate-limited, and the deterministic copilot is the last fallback.
  */
-export async function runCopilot(db: DatabaseSync, staff: StaffCtx, message: string, conversationId: string): Promise<CopilotResult> {
+export async function runCopilot(
+  db: DatabaseSync,
+  staff: StaffCtx,
+  message: string,
+  conversationId: string,
+  clientHistory?: Array<{ role: 'user' | 'assistant'; text: string }>
+): Promise<CopilotResult> {
   const t0 = performance.now();
   const tools: CopilotResult['tools'] = [];
   const ai = gemini();
   if (ai) {
     const key = `${staff.staffId}:${conversationId}`;
     const mem = copilotMemory.get(key);
-    const history = mem && Date.now() - mem.at < 30 * 60000 ? mem.turns.slice(-4) : [];
+    let history: Array<{ q: string; a: string }> = mem && Date.now() - mem.at < 30 * 60000 ? mem.turns.slice(-6) : [];
+    if (!history.length && clientHistory?.length) {
+      for (let i = 0; i < clientHistory.length; i++) {
+        if (clientHistory[i].role === 'user') {
+          const next = clientHistory[i + 1];
+          history.push({ q: clientHistory[i].text, a: next?.role === 'assistant' ? next.text : '' });
+        }
+      }
+      history = history.slice(-6);
+    }
     const system = adminSystemInstruction({ staffName: staff.displayName, role: staff.role, channel: 'TEXT' });
     const context = history.length ? `Earlier in this conversation:\n${history.map((h) => `Staff: ${h.q}\nCopilot: ${h.a.slice(0, 600)}`).join('\n')}\n\n` : '';
+    const historyContents: Array<Record<string, unknown>> = [];
+    for (const h of history) {
+      if (h.q.trim()) historyContents.push({ role: 'user', parts: [{ text: h.q.slice(0, 1200) }] });
+      if (h.a.trim()) historyContents.push({ role: 'model', parts: [{ text: h.a.slice(0, 1200) }] });
+    }
     try {
-      const planContents: Array<Record<string, unknown>> = [{ role: 'user', parts: [{ text: `${context}Staff question: ${message}\n\nCall every tool you need now (you may call several at once). If no data is needed, just answer.` }] }];
+      const planContents: Array<Record<string, unknown>> = [
+        ...historyContents,
+        { role: 'user', parts: [{ text: `Staff question: ${message}\n\nCall every tool you need now (you may call several at once). If no data is needed, just answer.` }] },
+      ];
       let direct = '';
       for (let round = 0; round < 2; round++) {
         const { value: resp } = await withModelFallback((model, client) => withTimeout(client.models.generateContent({ model, contents: planContents as never, config: { systemInstruction: system, tools: [{ functionDeclarations: ADMIN_TOOLS }], temperature: 0.1, ...fastThinking(model) } }), 20000), 'copilot-plan');
@@ -442,10 +514,16 @@ export async function runCopilot(db: DatabaseSync, staff: StaffCtx, message: str
       if (direct && !tools.length) return remember(key, history, message, { reply: direct, mode: 'GEMINI', tools, pendingActions: [], latencyMs: Math.round(performance.now() - t0) });
       const topN = Number(message.match(/\b(?:top|first|best|worst|bottom)\s+(\d{1,2})\b/i)?.[1] ?? message.match(/\b(\d{1,2})\s+(?:brands?|cities|city|technicians?|techs?|tickets?|parts?|customers?|callbacks?)\b/i)?.[1] ?? 12);
       const tables = tablesFromTools(tools, Math.min(Math.max(topN, 1), 12));
-      const answerPrompt = `${context}Staff question: ${message}\n\nTool results (the only source of truth):\n${tools.map((x) => `${x.name} -> ${compact(x.result, 9000)}`).join('\n')}\n\nWrite 1-3 short sentences in Markdown that directly answer the question. Bold the key answer. ${tables ? 'Do NOT write a table or list the rows: the app shows a table built from these exact results right below your text.' : 'A short bullet list is fine.'} Use only names and numbers that appear in the tool results. If a tool returned status password_required, say the action is ready and ask them to confirm with their password. If a tool failed or returned nothing, say so plainly.`;
+      const answerContents: Array<Record<string, unknown>> = [
+        ...historyContents,
+        {
+          role: 'user',
+          parts: [{ text: `${context}Staff question: ${message}\n\nTool results (the only source of truth):\n${tools.map((x) => `${x.name} -> ${compact(x.result, 9000)}`).join('\n')}\n\nWrite 1-3 short sentences in Markdown that directly answer the question. Bold the key answer. ${tables ? 'Do NOT write a table or list the rows: the app shows a table built from these exact results right below your text.' : 'A short bullet list is fine.'} Use only names and numbers that appear in the tool results. If a tool returned status password_required, say the action is ready and ask them to confirm with their password. If a tool failed or returned nothing, say so plainly.` }],
+        },
+      ];
       let narrative = '';
       try {
-        const { value: ans } = await withModelFallback((model, client) => withTimeout(client.models.generateContent({ model, contents: answerPrompt, config: { systemInstruction: system, temperature: 0.1, ...fastThinking(model) } }), 20000), 'copilot-answer');
+        const { value: ans } = await withModelFallback((model, client) => withTimeout(client.models.generateContent({ model, contents: answerContents as never, config: { systemInstruction: system, temperature: 0.1, ...fastThinking(model) } }), 20000), 'copilot-answer');
         narrative = (ans.text || '').trim();
       } catch (err) {
         console.warn('[copilot] answer step failed, using data-only reply:', (err instanceof Error ? err.message : String(err)).slice(0, 120));
@@ -632,10 +710,13 @@ async function offlineCopilot(db: DatabaseSync, staff: StaffCtx, message: string
     return done(list.length ? `**${list.length} request(s)**\n\n${mdTable(list, [['request_id', 'ID'], ['customer_name', 'Customer'], ['city', 'City'], ['brand', 'Brand'], ['appliance_type', 'Device'], ['urgency', 'Urgency'], ['status', 'Status']])}` : '**No requests match.**');
   }
   if (/stock|part|sku|inventory/i.test(m)) {
+    const isOut = /\b(out\s*of\s*stock|zero\s*stock|needs\s*order|empty|stockout)\b/i.test(m);
+    const isLow = /\blow\s*stock\b/i.test(m);
     const q = m.replace(/.*\b(stock|part|sku|inventory)( of| for)?\b/i, '').trim() || m;
-    const r = await call('check_part_stock', { query: q.split(/\s+/).slice(0, 3).join(' ') });
+    const r = await call('check_part_stock', isOut ? { status: 'OUT_OF_STOCK', limit: 12 } : isLow ? { status: 'LOW_STOCK', limit: 12 } : { query: q.split(/\s+/).slice(0, 3).join(' ') });
     const list = r.parts as Array<Record<string, unknown>>;
-    return done(list.length ? `**${list.length} matching part(s)**, lowest stock first\n\n${mdTable(list, [['sku', 'SKU'], ['part_name', 'Part'], ['brand', 'Brand'], ['stock_qty', 'Qty'], ['stock_status', 'Status'], ['warehouse_city', 'Warehouse']])}` : '**No matching parts.**');
+    const label = isOut ? `${r.total_out_of_stock} out-of-stock part(s) (NEEDS_ORDER)` : isLow ? `${r.total_low_stock} low-stock part(s)` : `${list.length} matching part(s), lowest stock first`;
+    return done(list.length ? `**${label}**\n\n${mdTable(list, [['sku', 'SKU'], ['part_name', 'Part'], ['brand', 'Brand'], ['stock_qty', 'Qty'], ['stock_status', 'Status'], ['warehouse_city', 'Warehouse']])}` : '**No matching parts.**');
   }
   const by = m.match(/\b(?:by|per|across|each)\s+(city|cities|brand|brands|status|priority|technician|technicians|tech|day|days|device|devices|appliance|warranty|channel|language)\b/i)?.[1]?.toLowerCase();
   if (by) {

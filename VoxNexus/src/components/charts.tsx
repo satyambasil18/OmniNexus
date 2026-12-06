@@ -22,7 +22,7 @@ export function TrendChart({ data, height = 180 }: { data: Array<{ date: string;
       {ticks.map((t) => (
         <g key={t}>
           <line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="rgba(100,116,139,.22)" strokeDasharray="3 4" />
-          <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#64748b">{t}</text>
+          <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#475569">{t}</text>
         </g>
       ))}
       <path d={area('created')} fill="url(#gc)" />
@@ -30,7 +30,7 @@ export function TrendChart({ data, height = 180 }: { data: Array<{ date: string;
       <motion.path d={path('created')} fill="none" stroke="#0891B2" strokeWidth="2.2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.2 }} />
       <motion.path d={path('resolved')} fill="none" stroke="#10B981" strokeWidth="2.2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.2, delay: 0.2 }} />
       {data.map((d, i) => (i % 2 === 0 || i === data.length - 1) && (
-        <text key={d.date} x={x(i)} y={height - 6} textAnchor="middle" fontSize="10" fill="#64748b">{d.date.slice(8)}/{d.date.slice(5, 7)}</text>
+        <text key={d.date} x={x(i)} y={height - 6} textAnchor="middle" fontSize="10" fill="#475569">{d.date.slice(8)}/{d.date.slice(5, 7)}</text>
       ))}
       {data.map((d, i) => <circle key={`c${i}`} cx={x(i)} cy={y(d.created)} r="2.5" fill="#0891B2"><title>{`${d.date}: ${d.created} created, ${d.resolved} resolved`}</title></circle>)}
     </svg>
@@ -80,7 +80,7 @@ export function Donut({ data, size = 150, center, colors }: { data: Array<{ k: s
         {center && (
           <g className="rotate-90" style={{ transformOrigin: 'center' }}>
             <text x="50%" y="48%" textAnchor="middle" fill="#0F172A" fontSize="22" fontWeight="700" fontFamily="Space Grotesk">{center.value}</text>
-            <text x="50%" y="62%" textAnchor="middle" fill="#94a3b8" fontSize="10">{center.label}</text>
+            <text x="50%" y="62%" textAnchor="middle" fill="#475569" fontSize="10">{center.label}</text>
           </g>
         )}
       </svg>
@@ -101,11 +101,17 @@ export function Donut({ data, size = 150, center, colors }: { data: Array<{ k: s
 export function LevelBars({ level, bars = 18, color = '#0891B2' }: { level: number; bars?: number; color?: string }) {
   const v = Math.min(1, level * 9);
   return (
-    <div className="flex h-8 items-end gap-[3px]" aria-hidden>
+    <div className="flex h-7 items-end gap-[3px]" aria-hidden="true">
       {Array.from({ length: bars }, (_, i) => {
         const shape = Math.sin((i / (bars - 1)) * Math.PI);
-        const h = 0.12 + v * shape * (0.7 + 0.3 * Math.sin(i * 1.7 + Date.now() / 160));
-        return <span key={i} className="w-[3px] rounded-full transition-[height] duration-100" style={{ height: `${Math.max(10, h * 100)}%`, background: color, opacity: 0.35 + v * 0.65 }} />;
+        const h = Math.max(0.14, 0.14 + v * shape * (0.7 + 0.3 * Math.sin(i * 1.7 + Date.now() / 160)));
+        return (
+          <span
+            key={i}
+            className="h-full w-[3px] origin-bottom rounded-full transition-transform duration-75 will-change-transform"
+            style={{ transform: `scaleY(${h.toFixed(3)})`, background: color, opacity: 0.35 + v * 0.65 }}
+          />
+        );
       })}
     </div>
   );

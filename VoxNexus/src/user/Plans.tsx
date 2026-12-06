@@ -48,9 +48,11 @@ export default function Plans() {
           const price = billing === 'YEARLY' ? p.price_yearly_inr : p.price_monthly_inr;
           const hot = p.tier === 'CARE_PLUS';
           return (
-            <motion.div key={p.plan_id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className={`card relative flex flex-col p-5 ${hot ? 'border-cyan-400/40 shadow-glow' : ''}`}>
-              {hot && <span className="absolute -top-3 left-5 rounded-full bg-gradient-to-r from-teal-500 to-indigo-500 px-2.5 py-0.5 text-[10px] font-bold text-white">MOST POPULAR</span>}
-              <div className="flex items-center gap-2 font-display text-lg font-semibold text-slate-900">{p.tier === 'FREE' ? <Sparkles className="h-5 w-5 text-slate-700" /> : <Crown className="h-5 w-5 text-amber-700" />}{p.name}</div>
+            <motion.div key={p.plan_id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className={`card relative flex flex-col p-5 ${hot ? 'border-light-primary/50 shadow-glow' : ''}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-display text-lg font-semibold text-slate-900">{p.tier === 'FREE' ? <Sparkles className="h-5 w-5 text-slate-700" /> : <Crown className="h-5 w-5 text-amber-700" />}{p.name}</div>
+                {hot && <span className="rounded-full bg-gradient-to-r from-light-primary to-light-secondary px-2.5 py-0.5 text-[10px] font-bold text-white">MOST POPULAR</span>}
+              </div>
               <div className="mt-3 font-display text-4xl font-bold text-slate-900">{Number(price) === 0 ? 'Free' : inr(price)}<span className="text-sm font-normal text-slate-600">{Number(price) ? (billing === 'YEARLY' ? '/year' : '/month') : ''}</span></div>
               <div className="mt-1 text-xs text-slate-600">Up to {p.devices_limit} devices · {p.free_visits_per_year} free visits/yr · {p.priority_sla_hours}h response</div>
               <ul className="mt-4 flex-1 space-y-2">{(JSON.parse(String(p.features_json)) as string[]).map((f) => <li key={f} className="flex gap-2 text-sm text-slate-700"><CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />{f}</li>)}</ul>

@@ -23,15 +23,25 @@ before(() => {
 after(() => db?.close());
 
 describe('synthetic data', () => {
-  it('has the catalogue size the deck promises', () => {
+  it('has the expanded operational dataset the demo promises', () => {
     const c = (t: string) => (db.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get() as { c: number }).c;
-    assert.equal(c('appliance_types'), 45);
-    assert.ok(c('brands') >= 120, 'at least 120 brands');
-    assert.ok(c('models') >= 1000, 'at least 1000 models');
-    assert.ok(c('manuals') >= 900);
-    assert.ok(c('customers') >= 600);
-    assert.ok(c('technicians') >= 1000);
-    assert.ok(c('tickets') >= 450);
+    assert.ok(c('appliance_types') >= 53);
+    assert.ok(c('brands') >= 133);
+    assert.ok(c('models') >= 2008);
+    assert.ok(c('manuals') >= 1842);
+    assert.ok(c('manual_chunks') >= 9340);
+    assert.ok(c('error_codes') >= 4960);
+    assert.ok(c('parts_inventory') >= 2438);
+    assert.equal(c('customers'), 1200);
+    assert.ok(c('orders') >= 3500);
+    assert.ok(c('technicians') >= 2610);
+    assert.ok(c('tech_slots') >= 130500);
+    assert.equal(c('tickets'), 980);
+    assert.equal(c('callback_requests'), 140);
+    assert.equal(c('support_requests'), 110);
+    assert.equal(c('handoffs'), 8);
+    assert.equal(c('purchase_orders'), 50);
+    assert.ok(c('warranty_offers') >= 540);
   });
   it('gives every demo persona a login and devices', () => {
     const rows = db.prepare(`SELECT c.username, COUNT(o.order_id) AS n FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id WHERE c.is_persona = 1 GROUP BY c.customer_id`).all() as Array<{ username: string; n: number }>;

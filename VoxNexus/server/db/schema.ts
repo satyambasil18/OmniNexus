@@ -18,6 +18,35 @@ export const TICKET_STATUSES = [
 ] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
+
+/** Guided "add a device" flow: scan -> confirm product -> invoice authenticity check -> wallet. Idempotent, also run at boot for older databases. */
+export const DEVICE_REGISTRATION_SQL = `
+  CREATE TABLE IF NOT EXISTS device_registrations (
+    draft_id TEXT PRIMARY KEY,
+    customer_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('DRAFT','PRODUCT_CONFIRMED','INVOICE_CHECKED','COMMITTED','CANCELLED')),
+    source TEXT NOT NULL,
+    detected_json TEXT NOT NULL DEFAULT '{}',
+    confirmed_json TEXT NOT NULL DEFAULT '{}',
+    invoice_json TEXT NULL,
+    invoice_sha256 TEXT NULL,
+    authenticity_json TEXT NULL,
+    risk_score INTEGER NULL,
+    verdict TEXT NOT NULL DEFAULT 'NONE' CHECK(verdict IN ('NONE','VERIFIED','REVIEW','REJECTED')),
+    warranty_basis TEXT NOT NULL DEFAULT 'SELF_DECLARED' CHECK(warranty_basis IN ('VERIFIED_INVOICE','PROVISIONAL','SELF_DECLARED')),
+    review_status TEXT NOT NULL DEFAULT 'NOT_NEEDED' CHECK(review_status IN ('NOT_NEEDED','PENDING','APPROVED','REJECTED')),
+    review_note TEXT NULL,
+    request_id TEXT NULL,
+    order_id TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    committed_at TEXT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_devreg_customer ON device_registrations(customer_id, status);
+  CREATE INDEX IF NOT EXISTS idx_devreg_hash ON device_registrations(invoice_sha256);
+  CREATE INDEX IF NOT EXISTS idx_devreg_order ON device_registrations(order_id);
+`;
+
 export function initSchema(db: DatabaseSync): void {
   db.exec(`PRAGMA foreign_keys = ON;`);
   const statusList = TICKET_STATUSES.map((s) => `'${s}'`).join(',');
@@ -524,4 +553,5 @@ export function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_notifications_customer ON notifications(customer_id, is_read);
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
   `);
+  db.exec(DEVICE_REGISTRATION_SQL);
 }

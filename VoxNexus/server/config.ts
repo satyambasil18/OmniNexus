@@ -20,6 +20,10 @@ export const CONFIG = {
   GEMINI_FALLBACK_MODEL: env('GEMINI_FALLBACK_MODEL', 'gemini-3.5-flash-lite'),
   /** More text models to rotate through when one hits its per-minute quota (free tier is 5 requests/min per model). */
   GEMINI_EXTRA_MODELS: env('GEMINI_EXTRA_MODELS', 'gemini-3-flash-preview,gemini-3.1-flash-lite'),
+  GOOGLE_GENAI_USE_VERTEXAI: UNDER_TEST ? false : env('GOOGLE_GENAI_USE_VERTEXAI', 'false') === 'true',
+  GOOGLE_CLOUD_PROJECT: UNDER_TEST ? '' : env('GOOGLE_CLOUD_PROJECT', env('GCLOUD_PROJECT')),
+  GOOGLE_CLOUD_LOCATION: env('GOOGLE_CLOUD_LOCATION', 'global'),
+  GOOGLE_CLOUD_LIVE_LOCATION: env('GOOGLE_CLOUD_LIVE_LOCATION', 'us-central1'),
   DB_PATH: env('DB_PATH') || path.resolve(process.cwd(), 'data', 'fixnexus.db'),
   /** Re-seed the database on every boot (useful on Cloud Run where the disk is ephemeral). */
   RESEED_ON_BOOT: env('RESEED_ON_BOOT', 'false') === 'true',
@@ -45,8 +49,12 @@ export const CONFIG = {
   MAX_PASSWORD_ATTEMPTS: 3,
 } as const;
 
+export function hasVertexAi(): boolean {
+  return Boolean(CONFIG.GOOGLE_GENAI_USE_VERTEXAI && CONFIG.GOOGLE_CLOUD_PROJECT);
+}
+
 export function hasGeminiKey(): boolean {
-  return Boolean(CONFIG.GEMINI_API_KEY && CONFIG.GEMINI_API_KEY !== 'your_gemini_api_key_here');
+  return hasVertexAi() || Boolean(CONFIG.GEMINI_API_KEY && CONFIG.GEMINI_API_KEY !== 'your_gemini_api_key_here');
 }
 
 export function toIstIso(date: Date = new Date()): string {

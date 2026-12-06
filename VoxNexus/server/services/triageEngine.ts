@@ -1,3 +1,4 @@
+import { registrationForOrder } from './deviceRegistration.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { CONFIG, toIstIso } from '../config.ts';
 import { brandMultiplier, cleanField, inferApplianceContext, isUnknownBrand, typeRow } from './catalogue.ts';
@@ -247,6 +248,21 @@ export function checkWarranty(db: DatabaseSync, params: { serial_number?: string
   };
   if (params.physical_or_liquid_damage)
     return { status: daysLeft >= 0 ? ('in_warranty' as const) : ('expired' as const), covered: false, days_left: daysLeft, reason: `Physical or liquid damage is excluded (clause ${policy.clause_id}). A paid repair quote applies.`, ...common };
+  // Guided add-device flow: a warranty that rests on an unverified invoice (or none) must not grant a free brand visit.
+  if (daysLeft >= 0) {
+    const reg = registrationForOrder(db, String(order.order_id));
+    if (reg && reg.warrantyBasis !== 'VERIFIED_INVOICE')
+      return {
+        status: 'in_warranty' as const,
+        covered: false,
+        days_left: daysLeft,
+        reason: reg.warrantyBasis === 'PROVISIONAL'
+          ? `Warranty runs to ${end} on paper, but the invoice is still being verified by our team (clause ${policy.clause_id}). Free brand visits unlock once it is approved; until then standard pricing applies.`
+          : `Warranty would run to ${end} if you bought it then, but no verified invoice is on file (clause ${policy.clause_id}). Upload the invoice to verify it; until then standard pricing applies.`,
+        verification: reg.warrantyBasis,
+        ...common,
+      };
+  }
   if (daysLeft >= 0)
     return {
       status: 'in_warranty' as const,

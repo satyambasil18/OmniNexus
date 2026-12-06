@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { CircleAlert, CircleCheck, Info, Loader2, TriangleAlert, X } from 'lucide-react';
-import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
+import { CircleAlert, CircleCheck, Eye, EyeOff, Info, Loader2, TriangleAlert, X } from 'lucide-react';
+import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { PRIORITY_STYLE, STATUS_STYLE } from '../lib/format';
+import { maskOtp, PRIORITY_STYLE, STATUS_STYLE } from '../lib/format';
 import { useApp } from '../store/app';
 
 export function Spinner({ className = 'h-4 w-4' }: { className?: string }) {
@@ -21,6 +21,45 @@ export function StatusPill({ status, className = '' }: { status?: string; classN
 
 export function PriorityPill({ p }: { p?: string }) {
   return <span className={`chip ${PRIORITY_STYLE[String(p)] || PRIORITY_STYLE.P4}`}>{p || 'P4'}</span>;
+}
+
+/** Masked 4-digit visit OTP with an accessible Show / Hide toggle. */
+export function OtpReveal({
+  otp,
+  active = true,
+  compact = false,
+  className = '',
+}: {
+  otp?: unknown;
+  active?: boolean;
+  compact?: boolean;
+  className?: string;
+}) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    setShow(false);
+  }, [otp]);
+  const hasOtp = active && Boolean(otp);
+  const display = hasOtp ? (show ? String(otp) : maskOtp(otp)) : '—';
+  return (
+    <span className={`inline-flex items-center gap-2 ${className}`}>
+      <span className={`font-mono font-bold tracking-widest ${compact ? 'text-[11px]' : 'text-lg text-slate-900'}`}>{display}</span>
+      {hasOtp && (
+        <button
+          type="button"
+          onClick={() => setShow((v) => !v)}
+          aria-pressed={show}
+          aria-label={show ? 'Hide OTP' : 'Show OTP'}
+          className={`inline-flex items-center gap-1 rounded-[6px] border border-light-outline-variant bg-white font-medium text-light-primary transition hover:border-light-primary/50 hover:bg-teal-soft/50 ${
+            compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs'
+          }`}
+        >
+          {show ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+          <span>{show ? 'Hide' : 'Show'}</span>
+        </button>
+      )}
+    </span>
+  );
 }
 
 export function Badge({ children, tone = 'slate', className = '' }: { children: ReactNode; tone?: 'slate' | 'cyan' | 'violet' | 'emerald' | 'amber' | 'rose' | 'pink'; className?: string }) {
@@ -70,16 +109,16 @@ export function Modal({ open, onClose, title, subtitle, children, width = 'max-w
     <AnimatePresence>
       {open && (
         <motion.div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-          <motion.div role="dialog" aria-modal="true" className={`card max-h-[92vh] w-full ${width} overflow-y-auto rounded-b-none p-5 sm:rounded-2xl sm:p-6`} initial={{ y: 30, opacity: 0, scale: 0.98 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 20, opacity: 0 }}>
-            <div className="mb-4 flex items-start gap-3">
-              {icon && <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-cyan-400/20 to-violet-500/20 text-cyan-700">{icon}</div>}
+          <motion.div role="dialog" aria-modal="true" className={`card flex max-h-[92vh] w-full ${width} flex-col overflow-hidden rounded-b-none sm:rounded-2xl`} initial={{ y: 30, opacity: 0, scale: 0.98 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 20, opacity: 0 }}>
+            <div className="flex shrink-0 items-start gap-3 border-b border-slate-900/[0.07] px-5 py-4 sm:px-6">
+              {icon && <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-cyan-400/20 to-violet-500/20 text-cyan-800">{icon}</div>}
               <div className="min-w-0 flex-1">
                 <h3 className="font-display text-lg font-semibold text-slate-900">{title}</h3>
                 {subtitle && <p className="mt-0.5 text-sm text-slate-600">{subtitle}</p>}
               </div>
               <button className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-900/5 hover:text-slate-900" onClick={onClose} aria-label="Close"><X className="h-5 w-5" /></button>
             </div>
-            {children}
+            <div className="chat-scroll flex-1 overflow-y-auto px-5 py-4 sm:px-6">{children}</div>
           </motion.div>
         </motion.div>
       )}
@@ -171,7 +210,7 @@ export function Stat({ icon, label, value, hint, tone = 'cyan', onClick }: { ico
 
 export function Segmented<T extends string>({ value, onChange, options, size = 'md' }: { value: T; onChange: (v: T) => void; options: Array<{ value: T; label: ReactNode; count?: number }>; size?: 'sm' | 'md' }) {
   return (
-    <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1" role="tablist">
+    <div className="inline-flex flex-wrap gap-1 rounded-[10px] border border-fx-line bg-fx-low p-1" role="tablist">
       {options.map((o) => (
         <button type="button" key={o.value} role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)}
           className={`relative rounded-lg ${size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'} font-medium transition ${value === o.value ? 'text-teal-800' : 'text-slate-600 hover:text-slate-900'}`}>
@@ -188,7 +227,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
     <label className="block">
       <span className="label">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-slate-600">{hint}</span>}
     </label>
   );
 }

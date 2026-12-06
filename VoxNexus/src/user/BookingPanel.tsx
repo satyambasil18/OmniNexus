@@ -7,7 +7,7 @@ import { navigate } from '../lib/router';
 import type { Row } from '../lib/types';
 import { toast, toastError } from '../store/app';
 import { useLive } from '../store/live';
-import { Badge, Modal, Spinner } from '../components/ui';
+import { Badge, Modal, OtpReveal, Spinner } from '../components/ui';
 
 /**
  * Deterministic booking: the server computes warranty, both prices (brand vs FixNexus at 80%),
@@ -85,7 +85,7 @@ export default function BookingPanel({ open, onClose }: { open: boolean; onClose
           <p className="text-sm text-slate-700">{done.tech_name ? <>{done.tech_name} will visit on <b className="text-slate-900">{fmtDate(done.slot_date)}, {done.slot_window}</b>.</> : 'The support team will assign a technician and call you.'}</p>
           <div className="mx-auto grid max-w-md grid-cols-3 gap-2 text-left text-xs">
             <div className="card-sub p-2.5"><div className="text-slate-600">Price</div><div className="font-semibold text-slate-900">{Number(done.final_price_inr) === 0 ? 'Free' : inr(done.final_price_inr)}</div></div>
-            <div className="card-sub p-2.5"><div className="text-slate-600">Visit OTP</div><div className="font-mono font-semibold text-slate-900">{done.otp_code}</div></div>
+            <div className="card-sub p-2.5"><div className="text-slate-600">Visit OTP</div><div className="mt-0.5"><OtpReveal otp={done.otp_code} compact className="text-sm text-slate-900" /></div></div>
             <div className="card-sub p-2.5"><div className="text-slate-600">Status</div><div className="font-semibold text-slate-900">{String(done.status).replace('_', ' ')}</div></div>
           </div>
           <p className="text-xs text-slate-500">Share the OTP only when the technician is at your door. The technician gets a brief in {done.tech_language}.</p>
@@ -93,9 +93,22 @@ export default function BookingPanel({ open, onClose }: { open: boolean; onClose
         </motion.div>
       ) : q && quote && warranty ? (
         <div className="space-y-4">
-          <div className={`flex items-start gap-3 rounded-xl border p-3 text-sm ${warranty.covered ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-800' : 'border-slate-900/10 bg-slate-900/5 text-slate-700'}`}>
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-            <div><b>{warranty.status === 'in_warranty' ? `In warranty · ${warranty.days_left} days left` : warranty.status === 'expired' ? 'Warranty expired' : 'Warranty not found'}</b><div className="text-xs opacity-80">{String(warranty.reason || '')}</div></div>
+          <div className="flex flex-col gap-3 rounded-[14px] border border-light-outline-variant bg-light-surface-container-low p-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              {/air.?condition|split ac|\bac\b|cool/i.test(String((q.device as Row).applianceType || '')) ? (
+                <img src="/stitch-ac-3d.png" alt="Appliance" className="h-12 w-12 shrink-0 rounded-[10px] border border-light-outline-variant bg-white object-cover" />
+              ) : (
+                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[10px] border border-light-outline-variant bg-white text-light-primary"><Wrench className="h-5 w-5" /></div>
+              )}
+              <div>
+                <div className="font-display text-sm font-bold text-light-on-surface">{String((q.device as Row).brand || 'Unlisted brand')} · {String((q.device as Row).applianceType || 'Appliance')}</div>
+                <div className={`mt-0.5 flex items-center gap-1.5 text-xs ${warranty.covered ? 'text-light-success' : 'text-light-on-surface-variant'}`}>
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span className="font-medium">{warranty.status === 'in_warranty' ? `In warranty · ${warranty.days_left} days left` : warranty.status === 'expired' ? 'Warranty expired' : 'Warranty not found'}</span>
+                </div>
+              </div>
+            </div>
+            <div className="text-xs text-light-on-surface-variant sm:max-w-[260px] sm:text-right">{String(warranty.reason || '')}</div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -105,11 +118,13 @@ export default function BookingPanel({ open, onClose }: { open: boolean; onClose
               const rec = quote.recommended_provider === p;
               return (
                 <button key={p} disabled={!avail} onClick={() => setProvider(p)}
-                  className={`relative rounded-2xl border p-4 text-left transition ${provider === p ? 'border-cyan-400/60 bg-cyan-400/10 shadow-glow' : 'border-slate-900/10 bg-slate-900/[0.03] hover:border-slate-900/25'} disabled:cursor-not-allowed disabled:opacity-40`}>
-                  {rec && <span className="absolute -top-2.5 right-3 rounded-full bg-gradient-to-r from-teal-500 to-indigo-500 px-2 py-0.5 text-[10px] font-bold text-white">RECOMMENDED</span>}
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">{p === 'AUTHORISED' ? <BadgeCheck className="h-4 w-4 text-sky-700" /> : <Wrench className="h-4 w-4 text-violet-700" />}{p === 'AUTHORISED' ? `${(q.device as Row).brand} authorised service` : 'FixNexus specialist'}</div>
-                  <div className="mt-2 font-display text-3xl font-bold text-slate-900">{avail ? (amount === 0 ? 'Free' : inr(amount)) : '—'}</div>
-                  <div className="text-xs text-slate-600">{p === 'AUTHORISED' ? String(quote.authorised_note) : String(quote.fixnexus_note)}</div>
+                  className={`relative rounded-[14px] border p-4 text-left transition ${provider === p ? 'border-light-primary bg-teal-soft/50 ring-1 ring-light-primary' : 'border-light-outline-variant bg-light-surface-bright hover:border-light-primary/40'} disabled:cursor-not-allowed disabled:opacity-40`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-light-on-surface">{p === 'AUTHORISED' ? <BadgeCheck className="h-4 w-4 text-light-primary" /> : <Wrench className="h-4 w-4 text-light-secondary" />}{p === 'AUTHORISED' ? `${(q.device as Row).brand} authorised service` : 'FixNexus Certified'}</div>
+                    {rec && <span className="rounded-full bg-gradient-to-r from-light-primary to-light-secondary px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white shadow-sm">RECOMMENDED</span>}
+                  </div>
+                  <div className="mt-2 font-display text-3xl font-bold text-light-on-surface">{avail ? (amount === 0 ? 'Free' : inr(amount)) : '—'}</div>
+                  <div className="text-xs text-light-on-surface-variant">{p === 'AUTHORISED' ? String(quote.authorised_note) : String(quote.fixnexus_note)}</div>
                   {p === 'FIXNEXUS' && Number(quote.saving_inr) > 0 && <Badge tone="emerald" className="mt-2"><IndianRupee className="h-3 w-3" />Save {inr(quote.saving_inr)}</Badge>}
                 </button>
               );
@@ -155,7 +170,11 @@ export default function BookingPanel({ open, onClose }: { open: boolean; onClose
             <span className="text-slate-700">Book <b className="text-slate-900">{provider === 'AUTHORISED' ? 'brand-authorised' : 'FixNexus'}</b> visit {tech ? <>with <b className="text-slate-900">{tech.name}</b></> : ''} for <b className="text-slate-900">{Number(price) === 0 ? 'free' : inr(price)}</b>{slotId && tech ? <> on <b className="text-slate-900">{(tech.slots as Row[]).find((s) => s.slot_id === slotId)?.slot_date} {(tech.slots as Row[]).find((s) => s.slot_id === slotId)?.slot_window}</b></> : ''}. Pay after the repair.</span>
           </label>
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-xs text-slate-500"><Clock className="h-3.5 w-3.5" />Pay after the repair · 30-day FixNexus guarantee</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="btn-ghost btn-sm" onClick={onClose}>Back</button>
+              <button className="btn-ghost btn-sm text-teal-700" onClick={() => { onClose(); navigate('support', '', { open: 'chat' }); }}>Talk to a person</button>
+              <span className="hidden items-center gap-1 text-xs text-slate-500 sm:flex"><Clock className="h-3.5 w-3.5" />Pay after the repair · 30-day guarantee</span>
+            </div>
             <button className="btn-primary" disabled={!agree || busy || summary.length < 3} onClick={book}>{busy ? <Spinner /> : <CalendarCheck className="h-4 w-4" />} Confirm booking</button>
           </div>
         </div>
